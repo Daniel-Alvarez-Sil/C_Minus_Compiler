@@ -1,0 +1,15 @@
+
+C-MINUS COMPILATION: slide69_semantic_errors_still_parse.cm
+
+Syntax tree:
+  Function Declaration: name = main, return type = int
+    Parameter: name = a, type = void[]
+    Compound Statement:
+      Variable Declaration: name = b, type = void
+      Variable Declaration: name = c, type = int
+      Assign:
+        Variable: name = d
+          Const: 1
+        Op: +
+          Variable: name = b
+          Variable: name = c

@@ -1,0 +1,5 @@
+void main(void){
+	int temp;
+	temp = 3 + 5;
+	func(temp);
+}

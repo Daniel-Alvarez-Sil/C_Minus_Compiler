@@ -1,0 +1,15 @@
+
+C-MINUS COMPILATION: slide49_expressions.cm
+
+Syntax tree:
+  Function Declaration: name = main, return type = void
+    Void Parameter
+    Compound Statement:
+      Variable Declaration: name = temp, type = int
+      Assign:
+        Variable: name = temp
+        Op: +
+          Const: 3
+          Const: 5
+      Call: function name = func
+        Variable: name = temp

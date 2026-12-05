@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 6 · Exam preparation — C-Minus plan</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="side" id="side"></aside>
+<main>
+
+<div class="kicker">Phase 6 · about 6–10 hours, spread over several days</div>
+<h1>Exam preparation</h1>
+<p class="lead">You built the compiler; now make sure you can <em>reproduce the thinking</em> without the keyboard. An exam about a project usually asks three kinds of thing: trace what your program does on a given input, explain why a piece of it is the way it is, and say what you would change for a new requirement. This page drills all three.</p>
+
+<div class="box warn"><span class="tag">Honest scope</span>
+<p>I have not seen your exam and the slides do not describe it. The drills below cover what a project-based compiler exam can reasonably ask, built from the project itself. If your professor publishes a format or past questions, prioritise those.</p></div>
+
+<h2>1 · The whole project on one page</h2>
+<div class="tablewrap"><table>
+<tr><th></th><th>Scanner</th><th>Parser</th><th>Semantic analyzer</th></tr>
+<tr><th>Input</th><td>characters</td><td>tokens</td><td>the AST</td></tr>
+<tr><th>Output</th><td>tokens (type + lexeme + line)</td><td>AST, or a syntax error</td><td>error messages; AST annotated with types</td></tr>
+<tr><th>Formal tool</th><td>regular expressions, DFA</td><td>context-free grammar, LALR(1) shift-reduce</td><td>symbol table, type rules, tree walks</td></tr>
+<tr><th>Your files</th><td><code>scan.c</code>; <code>cminus.l</code></td><td><code>cminus.y</code>, <code>globals.h</code>, <code>util.c</code></td><td><code>symtab.c</code>, <code>analyze.c</code></td></tr>
+<tr><th>Key function</th><td><code>getToken()</code></td><td><code>yyparse()</code> via <code>parse()</code>; <code>printTree()</code></td><td><code>buildSymtab()</code>, <code>typeCheck()</code>, <code>traverse()</code></td></tr>
+<tr><th>Catches</th><td>characters that start no token (<code>!</code> alone, <code>@</code>)</td><td>wrong arrangement (<code>x = ;</code>, missing <code>)</code>, <code>a &lt; b &lt; c</code>)</td><td>undeclared, redefined, void variable, type mismatches</td></tr>
+<tr><th>Cannot catch</th><td><code>3x = 4</code> (valid tokens)</td><td><code>int x; int x;</code> (valid shape)</td><td>run-time errors (division by zero, index out of range)</td></tr>
+<tr><th>Hard part</th><td>lookahead and push-back; comments</td><td>dangling else; names and line numbers at reduce time</td><td>scopes; what type an erroneous node gets</td></tr>
+</table></div>
+
+<h2>2 · Explain-it-aloud prompts</h2>
+<p>Stand up, close the laptop, and answer each prompt aloud in under a minute, as if to a classmate. If you stall, that is the topic to reread. Tick only what you could say fluently.</p>
+<ul class="check">
+<li>What a token, a lexeme and a pattern are, with one example covering all three.</li>
+<li>Why <code>&lt;=</code> needs a state of its own and <code>+</code> does not.</li>
+<li>What <code>ungetNextChar</code> does and what would go wrong without it.</li>
+<li>How the scanner recognises <code>while</code> as a keyword without a dedicated state.</li>
+<li>The two comment states and why <code>**/</code> is the dangerous input.</li>
+<li>Flex's two tie-breaking laws, and why keyword rules precede the identifier rule.</li>
+<li>Why <code>yylex</code> returning 0 at end of file fits the token enum.</li>
+<li>The difference between a parse tree and an AST.</li>
+<li>How the grammar makes <code>*</code> bind tighter than <code>+</code>, and <code>a - b - c</code> group to the left.</li>
+<li>What shift and reduce are, and when the code in braces runs.</li>
+<li>What <code>$$</code>, <code>$1</code>, <code>$3</code> mean and what type they have in this project.</li>
+<li>The dangling else: the two trees, the conflict, and how you removed it.</li>
+<li>Why <code>tokenString</code> cannot be trusted when a long rule is reduced, and your fix.</li>
+<li>How one child pointer can hold a list of any length.</li>
+<li>How <code>printTree</code> produces the indentation.</li>
+<li>Why semantic analysis uses two passes and what each does.</li>
+<li>What <code>traverse</code>'s two function parameters are for.</li>
+<li>How a name is looked up through nested scopes, and how redefinition differs from shadowing.</li>
+<li>Why parameters and a function's top-level locals share a scope, and how your code achieves it.</li>
+<li>What "undetermined" is for, with the <code>z = x + y</code> example.</li>
+<li>The three line-number rules (identifier, start, end) and one example of each.</li>
+</ul>
+
+<h2>3 · The full trace drill</h2>
+<p>One program, three questions. Work on paper, with the line numbers written in the margin. Only then open the answers. The answers were produced by running the program through a scanner, parser and analyzer that reproduce all the official result files.</p>
+<pre class="c">/* exam drill */
+int total;
+int sum(int a[], int n)
+{
+    int i;
+    i = 0;
+    total = 0;
+    while (i &lt; n)
+    {
+        total = total + a[i];
+        i = i + 1;
+    }
+    return total;
+}
+void main(void)
+{
+    int data[4];
+    int k;
+    k = sum(data, 4);
+    if (k &gt;= 10) output(k);
+    else output(count);
+    data = k;
+    return 1;
+}</pre>
+
+<h3>Drill A · scanner</h3>
+<p>Write the exact output for lines 1–3 of the program (tabs included).</p>
+<details><summary>Answer</summary>
+<pre class="out">
+C-MINUS COMPILATION: drill.cm
+	2: reserved word: int
+	2: ID, name= total
+	2: ;
+	3: reserved word: int
+	3: ID, name= sum
+	3: (
+	3: reserved word: int
+	3: ID, name= a
+	3: [
+	3: ]
+	3: ,
+	3: reserved word: int
+	3: ID, name= n
+	3: )</pre>
+<p>Line 1 is a comment and produces nothing. Each line starts with a tab character.</p></details>
+
+<h3>Drill B · parser</h3>
+<p>Write the printed syntax tree of the function <code>main</code> only.</p>
+<details><summary>Answer</summary>
+<pre class="out">  Function Declaration: name = main, return type = void
+    Void Parameter
+    Compound Statement:
+      Variable Declaration: name = data, type = int[]
+        Const: 4
+      Variable Declaration: name = k, type = int
+      Assign:
+        Variable: name = k
+        Call: function name = sum
+          Variable: name = data
+          Const: 4
+      If-Else Statement:
+        Op: &gt;=
+          Variable: name = k
+          Const: 10
+        Call: function name = output
+          Variable: name = k
+        Call: function name = output
+          Variable: name = count
+      Assign:
+        Variable: name = data
+        Variable: name = k
+      Return Statement:
+        Const: 1</pre>
+<p>Things people get wrong: the array size appears as a child <code>Const: 4</code>; the two branches of the if-else are at the same depth as the condition; the parser is perfectly happy with <code>count</code>, <code>data = k</code> and <code>return 1</code>.</p></details>
+
+<h3>Drill C · symbol table</h3>
+<p>Fill in a table with the columns name, kind, type, scope, location, line numbers, for every symbol including the built-ins.</p>
+<details><summary>Answer</summary>
+<div class="tablewrap"><table>
+<tr><th>Name</th><th>Kind</th><th>Type</th><th>Scope</th><th class="c">Loc</th><th>Lines</th></tr>
+<tr><td>input</td><td>Function</td><td>int</td><td>global</td><td class="c">0</td><td>0</td></tr>
+<tr><td>output</td><td>Function</td><td>void</td><td>global</td><td class="c">1</td><td>0 20 21</td></tr>
+<tr><td>total</td><td>Variable</td><td>int</td><td>global</td><td class="c">2</td><td>2 7 10 10 13</td></tr>
+<tr><td>sum</td><td>Function</td><td>int</td><td>global</td><td class="c">3</td><td>3 19</td></tr>
+<tr><td>main</td><td>Function</td><td>void</td><td>global</td><td class="c">4</td><td>15</td></tr>
+<tr><td>value</td><td>Variable</td><td>int</td><td>output</td><td class="c">0</td><td>0</td></tr>
+<tr><td>a</td><td>Variable</td><td>int[]</td><td>sum</td><td class="c">0</td><td>3 10</td></tr>
+<tr><td>n</td><td>Variable</td><td>int</td><td>sum</td><td class="c">1</td><td>3 8</td></tr>
+<tr><td>i</td><td>Variable</td><td>int</td><td>sum</td><td class="c">2</td><td>5 6 8 10 11 11</td></tr>
+<tr><td>data</td><td>Variable</td><td>int[]</td><td>main</td><td class="c">0</td><td>17 19 22</td></tr>
+<tr><td>k</td><td>Variable</td><td>int</td><td>main</td><td class="c">1</td><td>18 19 20 20 22</td></tr>
+<tr><td>count</td><td>Variable</td><td>undetermined</td><td>main</td><td class="c">2</td><td>21</td></tr>
+</table></div>
+<p>Check yourself on: <code>total</code> appears twice on line 10; <code>k</code> twice on line 20; the while-body block opens a nested scope but declares nothing in it; <code>count</code> is entered by the implicit-declaration rule. (This table is listed in insertion order. A printer that walks the hash buckets would list the global scope as main, input, output, total, sum.)</p></details>
+
+<h3>Drill D · semantic errors</h3>
+<p>Write the complete, exact output of the semantic analyzer with tracing off.</p>
+<details><summary>Answer</summary>
+<pre class="out">
+C-MINUS COMPILATION: drill.cm
+Error: undeclared variable "count" is used at line 21
+Error: Invalid function call at line 21 (name : "output")
+Error: invalid assignment at line 22
+Error: Invalid return at line 23</pre>
+<ul>
+<li>Line 21, pass 1: <code>count</code> is in no scope.</li>
+<li>Line 21, pass 2: <code>count</code> is now undetermined, and <code>output</code> wants an <code>int</code>.</li>
+<li>Line 22: <code>int[]</code> = <code>int</code>.</li>
+<li>Line 23: a value returned from a <code>void</code> function.</li>
+<li>No error on line 19: an array passed to an array parameter and an int to an int.</li>
+<li>No error on line 20 or for the if-else: <code>k &gt;= 10</code> is an int.</li>
+</ul></details>
+
+<h2>4 · "What would you change?" drills</h2>
+<p>For each new requirement, write down every file, rule and function you would touch. Then compare. A complete answer always walks the pipeline: tokens → scanner (both versions) → grammar → tree and printing → semantic rules.</p>
+
+<details><summary>Add line comments starting with <code>//</code></summary>
+<ul>
+<li><b>scan.c:</b> in the state reached after one <code>/</code>, a second <code>/</code> leads to a new state that discards characters until newline (or end of file) and returns to START. Nothing is saved.</li>
+<li><b>cminus.l:</b> one rule: two quoted slashes followed by "any characters except newline", with an empty action. The newline itself is left for the newline rule so the line count stays right.</li>
+<li>No change to the grammar or later phases: comments never reach them.</li>
+</ul></details>
+
+<details><summary>Add the remainder operator <code>%</code></summary>
+<ul>
+<li>New token name in <code>%token</code> (and in the Project 1 enum); a line in <code>printToken</code>.</li>
+<li><b>scan.c:</b> one more single-character case in START. <b>cminus.l:</b> one rule.</li>
+<li><b>Grammar:</b> a third alternative for <code>mulop</code>, so it has the precedence of <code>*</code> and <code>/</code>.</li>
+<li>Tree and printing: nothing new if operators are stored as a token value and printed through <code>printToken</code>.</li>
+<li>Type rule: same as the other operators, no change.</li>
+</ul></details>
+
+<details><summary>Add logical <code>&amp;&amp;</code> and <code>||</code></summary>
+<ul>
+<li>Two new tokens. In <code>scan.c</code>, two new lookahead states (after <code>&amp;</code> and after <code>|</code>); a single <code>&amp;</code> or <code>|</code> is an ERROR, like a lone <code>!</code>. In Flex, two quoted rules.</li>
+<li><b>Grammar:</b> two new layers <em>above</em> <code>simple-expression</code>, because they bind more loosely than comparisons: an or-layer whose operands are and-expressions, and an and-layer whose operands are simple-expressions, each left-recursive. Rule 18's second alternative then points at the or-layer.</li>
+<li>Type rule: int and int give int.</li>
+</ul></details>
+
+<details><summary>Add unary minus</summary>
+<ul>
+<li>No new token: <code>MINUS</code> exists.</li>
+<li><b>Grammar:</b> a new alternative at the <code>factor</code> level (minus followed by a factor), so that it binds tighter than <code>*</code>.</li>
+<li><b>Tree:</b> either a new node kind for unary operations, or the existing operator node with only one child; <code>printTree</code> and the type checker must then cope with a missing second child.</li>
+<li>Type rule: operand must be int, result int.</li>
+<li>Check Bison's output: no conflict arises, because after an operator or <code>(</code> a minus can only be unary, and after an operand it can only be binary.</li>
+</ul></details>
+
+<details><summary>Add a <code>for (init; cond; step) statement</code> loop</summary>
+<ul>
+<li>New reserved word: the keyword tables in both scanners, <code>MAXRESERVED</code>, <code>%token</code>, <code>printToken</code>.</li>
+<li><b>Grammar:</b> a new alternative of <code>statement</code>.</li>
+<li><b>Tree:</b> four parts (init, condition, step, body) but a node has three child slots. Either raise <code>MAXCHILDREN</code> to 4, or build the tree of the equivalent <code>while</code> ("desugaring": init; while (cond) { body; step; }).</li>
+<li>Semantics: the condition must be int; the line number follows the statement rule.</li>
+<li>Does the dangling-else fix need to be extended? Yes if you used the grammar-rewrite technique (a <code>for</code> can end in an else-less if); no if you used precedence.</li>
+</ul></details>
+
+<details><summary>Allow nested comments <code>/* a /* b */ c */</code></summary>
+<ul>
+<li>A DFA cannot count, so states alone are not enough. Keep a depth counter next to the state: <code>/*</code> inside a comment increments it, <code>*/</code> decrements it, and the comment ends when it reaches zero.</li>
+<li>Both scanners need it: in <code>scan.c</code> a variable in <code>getToken</code> plus one more state for "saw <code>/</code> inside a comment"; in Flex, the same counter in the hand-written loop.</li>
+<li>This is the classic example of a language that is not regular.</li>
+</ul></details>
+
+<details><summary>Let functions be called before their definition</summary>
+<ul>
+<li>Lexing and parsing are unaffected.</li>
+<li>Semantic pass 1 must know all function names before it walks any body: add a preliminary loop over the top-level declaration list that inserts every function, then do the normal walk (skipping the insertion it has already done, while still detecting true redefinitions).</li>
+</ul></details>
+
+<details><summary>Add a <code>bool</code> type so that conditions must be boolean</summary>
+<ul>
+<li>A new type value. Comparison operators produce <code>bool</code> instead of <code>int</code>; arithmetic still needs and produces <code>int</code>; conditions require <code>bool</code>. This is exactly TINY's original <code>Boolean</code> design, which you removed.</li>
+<li>If <code>bool</code> variables are wanted: a keyword, a new alternative in <code>type-specifier</code>, and the assignment rule extended.</li>
+</ul></details>
+
+<h2>5 · Short-answer questions</h2>
+<details><summary>Why does the project implement the scanner twice?</summary>
+<p>To show the same specification realised by hand (you construct and code the DFA) and by a generator (you write regular expressions and the tool constructs the DFA). It makes the equivalence of regular expressions and finite automata concrete.</p></details>
+<details><summary>What does LALR(1) mean in practice?</summary>
+<p>The parser reads input <b>L</b>eft to right, builds a <b>R</b>ightmost derivation in reverse (bottom-up), and decides using <b>1</b> token of lookahead. "LA" (look-ahead) names the particular, compact way Bison computes the lookahead sets by merging similar states. Practically: your grammar must allow every shift-or-reduce decision to be made from the stack plus one token.</p></details>
+<details><summary>Name the two kinds of conflict and a typical cause of each.</summary>
+<p>Shift/reduce: the parser can either finish a rule or keep reading (dangling else; an ambiguous expression grammar such as <code>E → E + E</code>). Reduce/reduce: two different rules could both be finished at the same point (two nonterminals deriving the same thing, or two adjacent empty rules).</p></details>
+<details><summary>Why are both recursion directions in the grammar important?</summary>
+<p>Left recursion (<code>list → list item</code>) gives left associativity and suits LR parsers; right recursion (<code>expression → var = expression</code>) gives right associativity.</p></details>
+<details><summary>What is the difference between a syntax error and a semantic error? Give a C-Minus example of each.</summary>
+<p>Syntax: the token sequence fits no derivation of the grammar, e.g. <code>if x &gt; 0) …</code>. Semantic: the program has a valid tree but breaks a rule about meaning, e.g. <code>int x; x = x[0];</code>.</p></details>
+<details><summary>Why is the symbol table organised by scope rather than as one big table?</summary>
+<p>The same name can denote different things in different blocks. A table per scope with a parent link makes "innermost declaration wins" a simple outward search and makes "redefinition" a check of one table.</p></details>
+<details><summary>What is the role of the <code>Error</code> flag?</summary>
+<p>Each phase sets it when it reports a problem. <code>main</code> skips semantic analysis if parsing failed, because a broken or partial tree cannot be analysed meaningfully.</p></details>
+<details><summary>Why does a hand-written recursive tree walk and a <code>traverse</code> with hooks amount to the same thing?</summary>
+<p><code>traverse</code> is the recursion written once, with the "what to do at each node" factored out into two function pointers. A hand-written walk gives finer control (for example choosing when to visit which child), which is why some people replace <code>traverse</code> for scope handling.</p></details>
+
+<h2>6 · A regression script</h2>
+<p>Once all three projects work, never run tests by hand again. This is tooling, not part of the compiler, so here it is in full. Save it as <code>runtests.sh</code> in a project folder and adapt the names.</p>
+<pre class="term">#!/bin/bash
+# usage: ./runtests.sh ./cminus_semantic tests
+# For every tests/NAME.cm with a tests/NAME.expected next to it,
+# run the program and compare. The header line is ignored because
+# it contains the path you happened to type.
+prog=$1; dir=$2; pass=0; fail=0
+for src in "$dir"/*.cm; do
+  exp="${src%.cm}.expected"
+  [ -f "$exp" ] || continue
+  if diff &lt;("$prog" "$src" | grep -v "COMPILATION") &lt;(grep -v "COMPILATION" "$exp") &gt; /dev/null
+  then pass=$((pass+1))
+  else fail=$((fail+1)); echo "FAIL  $src"
+  fi
+done
+echo "passed $pass, failed $fail"</pre>
+<p>Run it after every change. A test that passed yesterday and fails today points at today's edit; that is the entire value of the script.</p>
+
+<h2>7 · Before you hand anything in</h2>
+<ul class="check">
+<li>Reread the submission instructions on the LMS: which files, which archive name, whether a report is required. This plan cannot know them.</li>
+<li>In a <em>fresh</em> container, in a clean copy of the folder: <code>make clean</code> then <code>make</code> with the official Makefile, with no errors.</li>
+<li>Project 1: both <code>cminus_cimpl</code> and <code>cminus_lex</code> build and pass; <code>main.c</code> has <code>NO_PARSE TRUE</code>, <code>TraceScan TRUE</code>.</li>
+<li>Project 2: zero conflicts; <code>NO_ANALYZE TRUE</code>, <code>TraceParse TRUE</code>, <code>TraceScan FALSE</code>.</li>
+<li>Project 3: <code>NO_CODE TRUE</code>; trace flags as the TA confirmed (see roadmap, item 7).</li>
+<li>No debugging output left anywhere (search for your own marker text).</li>
+<li>Every error string compared once more, character by character, with <code>error_messages.c</code>.</li>
+<li>Open questions from the roadmap's table have answers from the TA, or your choices are documented.</li>
+<li>Generated files (<code>lex.yy.c</code>, <code>y.tab.*</code>, <code>*.o</code>, executables) are not in the archive unless requested.</li>
+</ul>
+
+<h2>8 · Final self-assessment</h2>
+<ul class="check">
+<li>I solved drills A–D without looking and my answers matched.</li>
+<li>I answered at least six of the eight "what would you change" drills completely.</li>
+<li>I can draw from memory: the scanner DFA, the expression layers of the grammar, the TreeNode struct, the scope tree of a two-function program.</li>
+<li>I can write the three line-number rules and the four "after an error" rules.</li>
+<li>I reread my journal from start to finish.</li>
+<li>I explained the whole pipeline aloud to another person (or a rubber duck) in ten minutes.</li>
+</ul>
+
+<div class="pager" id="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+
+C-MINUS COMPILATION: slide43_functions.cm
+
+Syntax tree:
+  Function Declaration: name = func, return type = int
+    Parameter: name = x, type = int
+    Parameter: name = y, type = void
+    Compound Statement:
+  Function Declaration: name = func, return type = int
+    Void Parameter
+    Compound Statement:

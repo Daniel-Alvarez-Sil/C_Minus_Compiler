@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 4 · Symbol table & scopes — C-Minus plan</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="side" id="side"></aside>
+<main>
+
+<div class="kicker">Phase 4 · Project 3, part 1 · about 10–14 hours</div>
+<h1>Symbol table and scopes</h1>
+<p class="lead">The parser accepts any program with the right <em>shape</em>. It cannot know that <code>d</code> was never declared or that <code>x</code> was declared twice. Answering "what does this name refer to?" is the job of the first half of semantic analysis. You will walk the syntax tree, build a table of every declared name organised by scope, and report three kinds of error.</p>
+
+<div class="box task"><span class="tag">You are done with this phase when</span>
+<ul>
+<li>Every declaration in a program lands in the correct scope with its kind, type and line.</li>
+<li>Every use of a name is resolved to the right declaration, innermost scope first.</li>
+<li>Undeclared names, redefinitions and void variables produce the exact messages of <code>error_messages.c</code>.</li>
+<li>Your debugging print of the symbol table agrees with the tables in <code>result_1.txt</code> … <code>result_4.txt</code>.</li>
+</ul></div>
+
+<h2>1 · What the parser cannot see</h2>
+<p>Slide 69 gives a program that parses perfectly and is wrong in three ways:</p>
+<pre class="c">int main ( void a[] )      /* (1) a parameter of type void */
+{
+    void b;                /* (1) a variable of type void */
+    int c;
+    d[1] = b + c;          /* (3) d was never declared; (2) void used in arithmetic */
+}</pre>
+<p>A grammar describes arrangement, not meaning. To check meaning the compiler needs <b>memory</b>: when it reaches <code>d[1]</code> it must remember everything declared so far and where. That memory is the <b>symbol table</b>.</p>
+
+<h2>2 · The architecture: two walks over the tree</h2>
+<p>Slide 72 prescribes the structure, and <code>main.c</code> already follows it:</p>
+<figure>
+<svg viewBox="0 0 900 150" role="img" aria-label="Two passes of semantic analysis">
+  <defs><marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <rect class="boxm" x="15" y="45" width="140" height="60" rx="10"/><text x="85" y="72" text-anchor="middle" class="lbl" font-weight="700">parse()</text><text x="85" y="90" text-anchor="middle" class="small">the AST</text>
+  <rect class="boxw" x="225" y="30" width="250" height="90" rx="10"/><text x="350" y="56" text-anchor="middle" class="lbl" font-weight="700">Pass 1 · buildSymtab(tree)</text><text x="350" y="76" text-anchor="middle" class="small">declarations → table, uses → looked up</text><text x="350" y="92" text-anchor="middle" class="small">errors: undeclared, redefined,</text><text x="350" y="106" text-anchor="middle" class="small">void variable</text>
+  <rect class="boxa" x="545" y="30" width="250" height="90" rx="10"/><text x="670" y="56" text-anchor="middle" class="lbl" font-weight="700">Pass 2 · typeCheck(tree)</text><text x="670" y="76" text-anchor="middle" class="small">types flow from leaves to root</text><text x="670" y="92" text-anchor="middle" class="small">errors: operation, assignment,</text><text x="670" y="106" text-anchor="middle" class="small">condition, return, call, indexing</text>
+  <path class="edge flow" marker-end="url(#sa)" d="M155,75 L223,75"/><path class="edge flow" marker-end="url(#sa)" d="M475,75 L543,75"/>
+  <text x="840" y="72" class="small">Phase 5</text><text x="345" y="142" text-anchor="middle" class="small">this phase</text>
+</svg>
+<figcaption>Because pass 1 finishes before pass 2 begins, <em>all</em> pass-1 errors are printed before <em>any</em> pass-2 error, whatever their line numbers. Every multi-error example in the slides is consistent with that order.</figcaption>
+</figure>
+
+<h3>The generic walker: <code>traverse</code></h3>
+<p>Both passes use the same function from <code>analyze.c</code>. It visits every node and gives you two hooks: one when it <b>arrives</b> at a node (before its children) and one when it <b>leaves</b> (after its children, before its siblings).</p>
+<pre class="c">static void traverse( TreeNode * t,
+               void (* preProc) (TreeNode *),
+               void (* postProc) (TreeNode *) )
+{ if (t != NULL)
+  { preProc(t);
+    { int i;
+      for (i=0; i &lt; MAXCHILDREN; i++)
+        traverse(t-&gt;child[i],preProc,postProc);
+    }
+    postProc(t);
+    traverse(t-&gt;sibling,preProc,postProc);
+  }
+}</pre>
+<figure id="trav">
+  <div class="grid2">
+    <svg id="travTree" role="img" aria-label="Tree being traversed"></svg>
+    <div><div style="font:12px var(--mono);color:var(--muted)">calls made so far</div><div class="outlines" id="travLog"></div></div>
+  </div>
+  <figcaption>The tree of <code>{ int x; x = 1; }</code>. Yellow = the walker is at this node now; green = already left.</figcaption>
+</figure>
+<div class="box tip"><span class="tag">Why two hooks matter for scopes</span>
+<p>A compound statement must open a scope <em>before</em> its contents are visited and close it <em>after</em>. That is exactly "pre" and "post". Slide 104 says it in one line: "Modify both preprocessing and postprocessing functions". TINY passed a do-nothing function as the post hook; you will pass a real one.</p></div>
+
+<h2>3 · The scope rules of C-Minus</h2>
+<div class="tablewrap"><table>
+<tr><th>Rule</th><th>Consequence</th></tr>
+<tr><td>A name must be declared <b>before</b> (above) its use. There are no separate prototypes (slide 73).</td><td>A function can call itself and functions above it, but not functions below it. Insert a declaration when you <em>arrive</em> at it, and the tree order does the rest.</td></tr>
+<tr><td>All functions and top-level variables live in the <b>global</b> scope.</td><td>One scope exists for the whole run and is the root of all others.</td></tr>
+<tr><td>Each function opens a scope holding its <b>parameters and the declarations at the top of its body</b>.</td><td>The official table lists <code>u</code>, <code>v</code> under scope <code>gcd</code> and <code>x</code>, <code>y</code> under scope <code>main</code>, all at nesting level 1. Parameters and body locals share one scope.</td></tr>
+<tr><td>Every <b>other</b> compound statement <code>{ … }</code> opens a new scope nested in the current one (slides 102, 106).</td><td>Scopes form a tree. An inner declaration may reuse an outer name (shadowing); that is not a redefinition.</td></tr>
+<tr><td>Lookup goes from the current scope outward through the parents.</td><td>The innermost declaration wins.</td></tr>
+<tr><td>The built-in functions <code>input</code> and <code>output</code> are always visible (slide 74).</td><td>They are inserted into the global scope before the walk starts, with line number 0.</td></tr>
+</table></div>
+
+<h3>Watch scopes being built</h3>
+<figure id="scope">
+  <div class="grid2">
+    <div class="srcview" id="scSrc"></div>
+    <div id="scTabs"></div>
+  </div>
+  <figcaption>Pass 1 on a small program. The scope with the yellow title is the <em>current</em> scope. Each symbol shows its type and the line numbers recorded so far: the declaration line first, then one entry per use.</figcaption>
+</figure>
+
+<h2>4 · TINY's symbol table: what you start from</h2>
+<p><code>symtab.c</code> implements one global <b>hash table with chaining</b>. To find a name quickly it computes a number from the name's characters (the <b>hash</b>) and uses it as an index into an array of 211 <b>buckets</b>. Each bucket is a linked list of the names that happen to share that index.</p>
+<figure>
+<svg viewBox="0 0 900 240" role="img" aria-label="Hash table with bucket chains and line lists">
+  <defs><marker id="sb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <text x="20" y="22" class="lbl" font-weight="700">hashTable[211]</text>
+  <g class="mono" font-size="12.5">
+  <rect class="boxm" x="20" y="34" width="70" height="30"/><text x="55" y="54" text-anchor="middle">…</text>
+  <rect class="boxa" x="20" y="64" width="70" height="30"/><text x="55" y="84" text-anchor="middle">[117]</text>
+  <rect class="boxa" x="20" y="94" width="70" height="30"/><text x="55" y="114" text-anchor="middle">[118]</text>
+  <rect class="boxm" x="20" y="124" width="70" height="30"/><text x="55" y="144" text-anchor="middle">[119]</text>
+  <rect class="boxm" x="20" y="154" width="70" height="30"/><text x="55" y="174" text-anchor="middle">…</text>
+  <rect class="boxg" x="170" y="56" width="150" height="46" rx="6"/><text x="245" y="75" text-anchor="middle">name "u"</text><text x="245" y="93" text-anchor="middle">memloc 0</text>
+  <rect class="boxg" x="170" y="124" width="150" height="46" rx="6"/><text x="245" y="143" text-anchor="middle">name "v"</text><text x="245" y="161" text-anchor="middle">memloc 1</text>
+  <rect class="boxw" x="420" y="62" width="50" height="34" rx="5"/><text x="445" y="84" text-anchor="middle">4</text>
+  <rect class="boxw" x="520" y="62" width="50" height="34" rx="5"/><text x="545" y="84" text-anchor="middle">6</text>
+  <rect class="boxw" x="620" y="62" width="50" height="34" rx="5"/><text x="645" y="84" text-anchor="middle">7</text>
+  <rect class="boxw" x="720" y="62" width="50" height="34" rx="5"/><text x="745" y="84" text-anchor="middle">7</text>
+  <text x="815" y="84">NULL</text>
+  <rect class="boxw" x="420" y="130" width="50" height="34" rx="5"/><text x="445" y="152" text-anchor="middle">4</text>
+  <rect class="boxw" x="520" y="130" width="50" height="34" rx="5"/><text x="545" y="152" text-anchor="middle">6</text>
+  <text x="600" y="152">→ 7 → 7 → 7 → NULL</text>
+  </g>
+  <path class="edge" marker-end="url(#sb)" d="M90,79 L168,79"/><path class="edge" marker-end="url(#sb)" d="M90,109 L168,140"/>
+  <path class="edge" marker-end="url(#sb)" d="M320,79 L418,79"/><path class="edge" marker-end="url(#sb)" d="M470,79 L518,79"/><path class="edge" marker-end="url(#sb)" d="M570,79 L618,79"/><path class="edge" marker-end="url(#sb)" d="M670,79 L718,79"/><path class="edge" marker-end="url(#sb)" d="M770,79 L808,79"/>
+  <path class="edge" marker-end="url(#sb)" d="M320,147 L418,147"/><path class="edge" marker-end="url(#sb)" d="M470,147 L518,147"/>
+  <text x="245" y="200" text-anchor="middle" class="small">BucketListRec</text><text x="245" y="215" text-anchor="middle" class="small">(one per symbol; "next" links collisions)</text>
+  <text x="600" y="200" text-anchor="middle" class="small">LineListRec chain: every line where the symbol appears</text>
+  <text x="600" y="215" text-anchor="middle" class="small">(u in gcd: declared 4, used 6, 7, 7)</text>
+</svg>
+<figcaption>Three record types: the array of buckets, a <code>BucketListRec</code> per symbol, and a <code>LineListRec</code> per appearance. The numbers are from the official <code>result_1.txt</code>.</figcaption>
+</figure>
+
+<h3>Try the hash function</h3>
+<p>The skeleton's function: start with 0; for each character, shift the running value left by 4 bits (multiply by 16), add the character code, take the remainder modulo 211.</p>
+<figure id="hash" class="anim">
+  <div class="ctl" style="margin-top:0">
+    <input type="text" id="hashIn" value="main" size="14" aria-label="Name to hash">
+    <button type="button" class="btn" data-h="input">input</button>
+    <button type="button" class="btn" data-h="output">output</button>
+    <button type="button" class="btn" data-h="gcd">gcd</button>
+    <button type="button" class="btn" data-h="main">main</button>
+    <button type="button" class="btn" data-h="u">u</button>
+  </div>
+  <div class="tablewrap"><table id="hashTab"></table></div>
+  <div class="cap" id="hashCap"></div>
+  <figcaption>Type any identifier. Then explain this fact about the official output: in <code>result_1.txt</code> the global symbols are printed in the order <code>main, input, output, gcd</code>, although they were inserted in the order <code>input, output, gcd, main</code>.</figcaption>
+</figure>
+<details><summary>Answer</summary>
+<p>The reference printer loops over the buckets from index 0 to 210, as TINY's <code>printSymTab</code> does. The hashes are main = 24, input = 77, output = 117, gcd = 200, so that is the order in which the loop meets them. In <code>result_3.txt</code> the function <code>x</code> (hash 120) appears after <code>output</code> for the same reason. If you write the optional printer and want it to match, iterate scope by scope and, inside a scope, bucket by bucket.</p></details>
+
+<h3>What TINY's table lacks</h3>
+<div class="tablewrap"><table>
+<tr><th>TINY has</th><th>C-Minus additionally needs (slides 91, 102)</th></tr>
+<tr><td>one table for the whole program</td><td>one table <b>per scope</b>, each knowing its <b>parent</b> scope</td></tr>
+<tr><td>name, memory location, line list</td><td>the symbol's <b>kind</b> (variable or function) and <b>type</b> (int, void, int[], undetermined)</td></tr>
+<tr><td>—</td><td>for functions: enough information to check a call later, i.e. the <b>number and types of the parameters</b></td></tr>
+<tr><td><code>st_insert</code> both creates a symbol and adds a line to an existing one</td><td>clearer as separate operations: add symbol, add line, look up in the current scope only, look up through the parents</td></tr>
+<tr><td><code>st_lookup</code> returns the memory location</td><td>returning a pointer to the whole record is far more useful: the caller wants the type</td></tr>
+</table></div>
+
+<h2>5 · Designing the scoped table</h2>
+<p>Slide 96 sketches one possible structure, and slide 106 says you may implement it however you like. The sketch, redrawn:</p>
+<figure>
+<svg viewBox="0 0 900 250" role="img" aria-label="Scopes linked to their parents, each with its own buckets">
+  <defs><marker id="sc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <rect class="boxa" x="30" y="24" width="220" height="80" rx="10"/><text x="140" y="48" text-anchor="middle" class="lbl" font-weight="700">scope "global" · level 0</text>
+  <text x="140" y="70" text-anchor="middle" class="mono" font-size="12.5">input  output  gcd  main</text><text x="140" y="90" text-anchor="middle" class="small">parent: NULL</text>
+  <rect class="boxg" x="340" y="10" width="220" height="64" rx="10"/><text x="450" y="34" text-anchor="middle" class="lbl" font-weight="700">scope "gcd" · level 1</text><text x="450" y="56" text-anchor="middle" class="mono" font-size="12.5">u   v</text>
+  <rect class="boxg" x="340" y="92" width="220" height="64" rx="10"/><text x="450" y="116" text-anchor="middle" class="lbl" font-weight="700">scope "main" · level 1</text><text x="450" y="138" text-anchor="middle" class="mono" font-size="12.5">x   y</text>
+  <rect class="boxw" x="650" y="92" width="220" height="64" rx="10"/><text x="760" y="116" text-anchor="middle" class="lbl" font-weight="700">a nested { } · level 2</text><text x="760" y="138" text-anchor="middle" class="mono" font-size="12.5">its own locals</text>
+  <rect class="boxg" x="340" y="174" width="220" height="64" rx="10"/><text x="450" y="198" text-anchor="middle" class="lbl" font-weight="700">scope "output" · level 1</text><text x="450" y="220" text-anchor="middle" class="mono" font-size="12.5">value</text>
+  <path class="edge" marker-end="url(#sc)" d="M340,42 L252,54"/><path class="edge" marker-end="url(#sc)" d="M340,124 L252,80"/><path class="edge" marker-end="url(#sc)" d="M340,200 L240,106"/>
+  <path class="edge" marker-end="url(#sc)" d="M650,124 L562,124"/>
+  <text x="296" y="34" class="small">parent</text><text x="606" y="116" text-anchor="middle" class="small">parent</text>
+  <text x="30" y="150" class="small">Looking a name up means:</text><text x="30" y="166" class="small">search this scope's buckets;</text><text x="30" y="182" class="small">if absent, follow "parent"</text><text x="30" y="198" class="small">and repeat; give up at NULL.</text>
+</svg>
+<figcaption>Each scope owns a small hash table and a pointer to the scope that encloses it. The built-in <code>output</code> gets a scope of its own to hold its parameter <code>value</code>, which is how it appears in the official tables.</figcaption>
+</figure>
+<p>Slide 103 names the five operations. Write their prototypes in <code>symtab.h</code> before any bodies:</p>
+<div class="tablewrap"><table>
+<tr><th>Operation</th><th>What it does</th><th>Called when</th></tr>
+<tr><td>Insert scope</td><td>create a scope whose parent is the current one, and make it current</td><td>arriving at a function declaration or a nested compound statement</td></tr>
+<tr><td>Exit scope</td><td>make the parent current again</td><td>leaving that node</td></tr>
+<tr><td>Add symbol</td><td>create a record in the <em>current</em> scope</td><td>arriving at a variable, parameter or function declaration</td></tr>
+<tr><td>Find symbol</td><td>search current scope, then parents</td><td>arriving at a variable use or a call</td></tr>
+<tr><td>Check scope</td><td>search the current scope <em>only</em></td><td>just before adding, to detect redefinition</td></tr>
+</table></div>
+
+<h3>Three design puzzles to solve on paper</h3>
+<div class="box idea"><span class="tag">Puzzle 1 · the function body must not open a second scope</span>
+<p>In your tree a function declaration has a compound statement as its body. If "function" opens a scope and "compound statement" opens a scope, the parameters and the body's locals end up in two different scopes, and <code>int f(int a) { int a; }</code> would wrongly be accepted. The official tables show one scope per function. You need a way for the walker to know "this compound statement is a function body: reuse the scope that is already open". Common solutions: a flag set when entering a function and cleared by the first compound statement; or a mark stored in the node by the parser. Remember that your post hook must then also <em>not</em> close a scope for that node.</p></div>
+<div class="box idea"><span class="tag">Puzzle 2 · pass 2 needs the scopes again</span>
+<p>When pass 1 leaves a scope, "current" moves back to the parent, but the scope's contents are still needed by the type checker. Three workable designs, choose one:</p>
+<ul>
+<li><b>Annotate the tree.</b> In pass 1, when a use is resolved, store a pointer to the symbol record in the tree node (add a field to <code>TreeNode</code>). Pass 2 never looks anything up.</li>
+<li><b>Remember the scope per node.</b> Store in each scope-opening node a pointer to the scope it created; pass 2 re-enters it when it arrives there.</li>
+<li><b>Replay.</b> Keep all scopes in creation order and have pass 2 enter them in the same order. Fragile, but needs no new fields.</li>
+</ul>
+<p>Whichever you choose, scopes are never freed when you "exit" them; exit only moves the current pointer.</p></div>
+<div class="box idea"><span class="tag">Puzzle 3 · how will a call be checked?</span>
+<p>In Phase 5, <code>gcd(x, y)</code> must be compared with <code>gcd</code>'s parameter list. Decide now where that list lives. The simplest answer is a pointer from the function's symbol record to its declaration node in the tree, whose first child slot is the parameter list. The built-ins have no tree node, so you either build small nodes for them by hand or store the parameter types in the record itself.</p></div>
+
+<h2>6 · Built-in functions</h2>
+<p>Before walking the tree, <code>buildSymtab</code> must make these two declarations exist (slides 74, 104):</p>
+<pre class="c">int input(void);          /* returns an integer read from the user   */
+void output(int value);   /* prints its argument                     */</pre>
+<p>The official tables pin down the details: both are in the global scope with line number 0; <code>input</code> has location 0 and <code>output</code> location 1, so they are inserted first, in that order; <code>output</code> has one parameter named <code>value</code> of type <code>int</code>, in a scope named <code>output</code>, also with line 0. A user's first function therefore gets location 2.</p>
+
+<h2>7 · What gets recorded</h2>
+<div class="tablewrap"><table>
+<tr><th>Column in the official table</th><th>Meaning</th><th>Verified detail</th></tr>
+<tr><td>Symbol Kind</td><td><code>Function</code> or <code>Variable</code> (parameters are variables)</td><td></td></tr>
+<tr><td>Symbol Type</td><td>the declared type; for a function, its return type</td><td><code>int[]</code> for arrays</td></tr>
+<tr><td>Scope Name</td><td><code>global</code>, or the name of the enclosing function</td><td></td></tr>
+<tr><td>Location</td><td>a counter that starts at 0 <em>in each scope</em> and increases by one per symbol added</td><td>gcd: u = 0, v = 1; main: x = 0, y = 1; global: input 0, output 1, gcd 2, main 3</td></tr>
+<tr><td>Line Numbers</td><td>declaration line, then the line of every use, in the order the walker meets them, <b>with duplicates</b></td><td><code>v</code> in gcd: <code>4 6 7 7 7</code> because line 7 mentions v three times</td></tr>
+</table></div>
+
+<h2>8 · The three errors of this pass</h2>
+<p>Copy the format strings from <code>error_messages.c</code>; do not retype them. Each sets the global <code>Error</code> flag as well.</p>
+
+<h3>8.1 · Undeclared variable or function</h3>
+<pre class="out">Error: undeclared variable "x" is used at line 3
+Error: undeclared function "x" is called at line 3</pre>
+<p>Whether a missing name is a "variable" or a "function" depends on <em>how it is used</em>: in a call it is a function, otherwise a variable.</p>
+<p>The slides add a recovery rule (slides 81–84): after reporting, <b>pretend the name was declared right there</b>, with the special type <em>undetermined</em>. Consequences:</p>
+<ul>
+<li>The same name used again later is found, so "undeclared" is reported <b>once per name</b>, not once per use. Slide 81: <code>x;</code> on lines 3 and 4 gives a single error, and the symbol's line list is <code>3 4</code>.</li>
+<li>The undetermined type makes later operations on it fail in Phase 5 (slide 82: <code>x + y</code> then reports "invalid operation").</li>
+<li>An implicitly declared function has an undetermined return type and undetermined parameters (slide 84), so every call to it is an invalid call in Phase 5.</li>
+</ul>
+<div class="box warn"><span class="tag">Left open by the slides</span>
+<p>In which scope does the implicit declaration go? For a variable the slides' examples are all inside one function body, so "the current scope" and "the function's scope" cannot be told apart. The current scope is the natural reading of "implicitly declared after there is an undeclared variable usage". For a function, the global scope is the natural home, since all functions are global. Write your choice in your journal.</p></div>
+
+<h3>8.2 · Redefinition</h3>
+<pre class="out">Error: Symbol "y" is redefined at line 5 (already defined at line 4)
+Error: Symbol "y" is redefined at line 7 (already defined at line 4 5)</pre>
+<p>These two lines are slide 85's output for three declarations of <code>y</code> on lines 4, 5 and 7. Points to get right:</p>
+<ul>
+<li>A redefinition is a second declaration of the same name <b>in the same scope</b>. The same name in an inner scope is legal shadowing.</li>
+<li>Functions and variables share one namespace (the message says "Symbol"): a global variable and a function with the same name collide.</li>
+<li>The line reported is the line of the <b>identifier</b>, not of the type keyword. Slide 85 puts <code>int</code> on line 3 and <code>y</code> on line 4 to test exactly that.</li>
+<li>The second error lists <code>4 5</code>: the failed redefinition at line 5 was itself recorded.</li>
+<li>The message is assembled from pieces (see the end of <code>error_messages.c</code>): a prefix that ends in <code>at line </code>, then the numbers, then <code>)</code> and a newline. The numbers are separated by single spaces and there is no space before the bracket. Printing a space <em>before every</em> number gives <code>line  4)</code> with two spaces, which I produced myself on a first attempt; print the separator <em>between</em> numbers.</li>
+</ul>
+<div class="box warn"><span class="tag">Left open by the material</span>
+<p>The comment says "print all matching lines (including duplicate)" and its example is <code>already defined at line 2 3 4 4</code>. Is that list every earlier <em>definition</em> of the name in this scope, or the symbol's whole line list including uses? Slide 85 has no uses between the definitions, so it cannot tell you. Reading "already defined at" literally suggests definitions only. Ask the TA; meanwhile structure your code so that switching is a small change.</p></div>
+
+<h3>8.3 · Void-type variable</h3>
+<pre class="out">Error: The void-type variable is declared at line 3 (name : "x")</pre>
+<p><code>void</code> is a legal return type and nothing else. A variable declared <code>void x;</code> is an error; note the argument order in this message (line first, then name) differs from the others. By the same logic <code>void a[]</code> and <code>void</code>-typed parameters such as slide 69's <code>void a[]</code> are void-type variables too. The parameter list consisting of the single keyword <code>void</code> is of course not a variable.</p>
+
+<h2>9 · Tasks, in order</h2>
+<div class="box task"><span class="tag">Setup</span>
+<ul class="check">
+<li>Create <code>p3_semantic/</code> as a copy of your finished Project 2 folder. Add <code>symtab.c symtab.h analyze.c analyze.h</code> from <code>compiler_project/</code> and the Project 3 <code>Makefile</code>, tests, results and <code>error_messages.c</code> (a reference, not a file to compile).</li>
+<li><code>main.c</code> (slide 100): <code>NO_PARSE FALSE</code>, <code>NO_ANALYZE FALSE</code>, <code>NO_CODE TRUE</code>, <code>TraceParse FALSE</code>. Keep <code>TraceAnalyze</code> as your debugging switch: TRUE while developing, FALSE for the error-only output.</li>
+<li>Make it compile first: <code>analyze.c</code> still refers to TINY node kinds. Reduce <code>insertNode</code> and <code>checkNode</code> to empty shells so that <code>make cminus_semantic</code> succeeds and the program prints only the header for <code>test_1.cm</code>. Commit.</li>
+</ul></div>
+<div class="box task"><span class="tag">The table</span>
+<ul class="check">
+<li>In <code>symtab.h</code>, declare the scope record, the extended symbol record and the five operations of section 5. Solve the three puzzles on paper first.</li>
+<li>Implement them in <code>symtab.c</code>. Reuse TINY's <code>hash</code> unchanged.</li>
+<li>Write a debugging printer that lists, for each scope, each symbol with kind, type, location and lines. Matching the official layout is optional; having <em>some</em> printer is not, you cannot debug this phase blind.</li>
+<li>In <code>buildSymtab</code>: create the global scope, insert the two built-ins, print. Checkpoint: the table shows <code>input</code>, <code>output</code> and <code>value</code> with the details of section 6.</li>
+</ul></div>
+<div class="box task"><span class="tag">Declarations and scopes</span>
+<ul class="check">
+<li>Pre hook, function declaration: check for redefinition, add the symbol to the global scope, open the function's scope.</li>
+<li>Pre hook, parameter and variable declaration: check, add to the current scope.</li>
+<li>Pre hook, compound statement: open a scope unless it is a function body (puzzle 1).</li>
+<li>Post hook: close the scope for exactly those nodes that opened one.</li>
+<li>Checkpoint: for <code>test_1.cm</code> and <code>test_2.cm</code>, names, kinds, types, scope names and locations agree with the "Symbol Table" section of the result files (line lists still show only the declaration line).</li>
+</ul></div>
+<div class="box task"><span class="tag">Uses</span>
+<ul class="check">
+<li>Pre hook, variable use and call: find the symbol; add the node's line to its list; remember the symbol for pass 2 (puzzle 2).</li>
+<li>Checkpoint: the line lists of all four official tests match the result files, including duplicates such as <code>4 6 7 7 7</code>.</li>
+</ul></div>
+<div class="box task"><span class="tag">Errors</span>
+<ul class="check">
+<li>Undeclared variable and function, with implicit declaration. Test with slide 81's program: one error, line list <code>3 4</code>.</li>
+<li>Redefinition, with the line list in the message. Test with slide 85's program and with a legal shadowing case that must produce <em>no</em> error.</li>
+<li>Void-type variables, including parameters and arrays.</li>
+<li>Write at least these extra tests: a function called above its declaration; a function calling itself; a parameter redeclared as a local in the body; a local that shadows a global and is used after the inner block ends; a variable and a function with the same name.</li>
+<li>With <code>TraceAnalyze</code> FALSE, all four official tests must print the header and nothing from this pass. Commit.</li>
+</ul></div>
+
+<h2>10 · Traps</h2>
+<div class="box trap"><span class="tag">Where this phase bites</span>
+<ul>
+<li><b>Inserting the function name after opening its scope.</b> The function then lives inside its own scope and nobody else can call it. Insert into global first, open the scope second.</li>
+<li><b>Recursion.</b> <code>gcd</code> calls itself on line 7. That works only if the function's own name is in the table <em>before</em> its body is walked.</li>
+<li><b>Closing a scope you did not open.</b> If the post hook closes on every compound statement but the pre hook skipped function bodies, the current scope drifts outward and later locals land in global.</li>
+<li><b>Treating a declaration's own name as a use.</b> If your declaration nodes and use nodes share a node kind, each declaration also gets "looked up" and its line recorded twice.</li>
+<li><b>Lookup that searches only the current scope</b> reports globals as undeclared inside functions. Lookup that <em>always</em> searches parents makes the redefinition check fire on legal shadowing. You need both kinds.</li>
+<li><b>Storing a pointer to the name instead of relying on a copy.</b> Names in tree nodes are already private copies from Phase 3; pointing at them is fine. Pointing at <code>tokenString</code> is not.</li>
+<li><b>The <code>if (! Error)</code> in main.c.</b> Analysis runs only if parsing succeeded. Do not remove that test.</li>
+</ul></div>
+
+<h2>11 · Self-test</h2>
+<details><summary>For the program in the scope animation, what is the final line list of the parameter <code>a</code> of <code>f</code>, and of the inner <code>a</code>?</summary>
+<p>Parameter <code>a</code>: <code>2 5</code> (declared on line 2, used on line 5). Inner <code>a</code>: <code>7 8</code>. The use on line 8 resolves to the inner one because lookup starts in the innermost scope.</p></details>
+<details><summary>In what order does <code>traverse</code> call the hooks for <code>{ int x; x = 1; }</code>?</summary>
+<p>pre(Compound), pre(VarDecl), post(VarDecl), pre(Assign), pre(Variable x), post(Variable x), pre(Const 1), post(Const 1), post(Assign), post(Compound). A node's post call comes after all its children and <em>before</em> its siblings.</p></details>
+<details><summary>Is this an error, and which one? <code>int f(void) { return g(); }  int g(void) { return 1; }</code></summary>
+<p>Yes: <code>undeclared function "g" is called</code> at the line of the call. C-Minus requires declaration before use and has no prototypes. Then <code>g</code> is implicitly declared with undetermined type, and in Phase 5 the call and the return produce further errors. A subtle follow-up: if the implicit symbol sits in the global scope, the real definition of <code>g</code> further down meets a symbol of the same name already there. No slide shows whether the reference reports that as a redefinition; add it to your list of questions for the TA. One mistake, several messages: work out the full list by hand, it is good practice.</p></details>
+<details><summary>Why can the symbol table not be built by the scanner?</summary>
+<p>The scanner sees <code>x</code> as an ID token with no idea whether it is a declaration or a use, which block it is in, or what its type is. That structure exists only after parsing.</p></details>
+<details><summary>What does a hash table buy you over one linked list of all symbols, and what is a collision?</summary>
+<p>Lookup time. A list must be scanned from the start; a hash table jumps to one bucket and scans only the few names that share it. A collision is two different names with the same hash; chaining handles it by keeping them in the same bucket's list and comparing the actual names with <code>strcmp</code>.</p></details>
+<details><summary>Give a program with no redefinition error in which the name <code>x</code> is declared three times.</summary>
+<p><code>int x; int f(int x) { { int x; x = 1; } return x; }</code> : a global, a parameter, and a local in a nested block. Three different scopes.</p></details>
+
+<div class="box exam"><span class="tag">Exam angle</span>
+<p>Standard tasks: given a program, fill in the symbol table by hand (name, kind, type, scope, location, lines); list the errors of this pass in the order printed; explain what changes if the language allowed use before declaration (you would need a separate first pass that only collects function declarations). Practise filling a table for <code>test_1.cm</code> without looking at the result file, then compare.</p></div>
+
+<h2>12 · Phase checklist</h2>
+<ul class="check">
+<li>Symbol tables of all four official tests match the result files in content.</li>
+<li>Slide 81 and slide 85 examples give exactly the slides' output.</li>
+<li>Shadowing in a nested block is accepted; redeclaring a parameter in the function body is rejected.</li>
+<li>Recursion and calls to earlier functions work; a call to a later function is reported.</li>
+<li>Built-ins present with line 0 and locations 0 and 1.</li>
+<li>I can explain my solutions to the three design puzzles.</li>
+<li>Committed.</li>
+</ul>
+
+<div class="pager" id="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+<script>
+(function () {
+  const t = (label, kids, cls) => ({ label, kids, cls });
+
+  /* ---------- traverse ---------- */
+  const names = ['Compound', 'VarDecl x', 'Assign', 'Variable x', 'Const 1'];
+  const ev = [['pre', 0], ['pre', 1], ['post', 1], ['pre', 2], ['pre', 3], ['post', 3], ['pre', 4], ['post', 4], ['post', 2], ['post', 0]];
+  const tcap = [
+    'Arrive at the compound statement. <b>preProc</b> runs: this is where a scope would be opened.',
+    'First child slot: the declaration list. preProc sees the declaration: this is where <code>x</code> would be inserted.',
+    'The declaration has no children, so postProc follows immediately.',
+    'Second child slot of the compound: the statement list. Arrive at the assignment.',
+    'Its first child: the variable. preProc: this is where <code>x</code> would be looked up.',
+    'Leave the variable.',
+    'The assignment\'s second child: the constant.',
+    'Leave the constant.',
+    'Both children done: <b>postProc</b> of the assignment. In pass 2 this is where its type is checked, because the children\'s types are now known.',
+    'Everything inside the braces is done: postProc of the compound statement. This is where the scope would be closed.'
+  ];
+  G.stepper('trav', {
+    n: ev.length, captions: tcap, interval: 2200,
+    render(i) {
+      const state = names.map(() => '');
+      for (let k = 0; k <= i; k++) state[ev[k][1]] = ev[k][0] === 'post' ? 'ok' : 'acc';
+      state[ev[i][1]] = 'hot';
+      const n = (k, kids) => t(names[k], kids, state[k]);
+      G.drawTree('travTree', n(0, [n(1), n(2, [n(3), n(4)])]), { maxWidth: 380 });
+      document.getElementById('travLog').innerHTML = ev.slice(0, i + 1).map((e, k) => '<span class="' + (k === i ? 'new' : '') + '">' + (e[0] === 'pre' ? 'preProc ' : 'postProc') + '( ' + names[e[1]] + ' )</span>').join('\n');
+    }
+  });
+
+  /* ---------- scope walk ---------- */
+  const src = ['int g;', 'int f(int a)', '{', '  int b;', '  b = a + g;', '  {', '    int a;', '    a = b;', '  }', '  return c;', '}'];
+  const steps = [];
+  let S = { cur: 0, scopes: [{ name: 'global', level: 0, syms: [{ n: 'input', k: 'func int', lines: [0] }, { n: 'output', k: 'func void', lines: [0] }] }] };
+  const snap = (line, cap, hot) => steps.push({ line, cap, hot: hot || [], state: JSON.parse(JSON.stringify(S)) });
+  const add = (sc, n, k, line) => S.scopes[sc].syms.push({ n, k, lines: [line] });
+  const use = (sc, n, line) => S.scopes[sc].syms.find(s => s.n === n).lines.push(line);
+  snap(0, 'Before the walk: <code>buildSymtab</code> creates the global scope and inserts the built-in functions with line number 0.');
+  add(0, 'g', 'var int', 1); snap(1, 'A variable declaration at top level: add <code>g</code> to the current scope, which is global.', ['0:g']);
+  add(0, 'f', 'func int', 2); S.scopes.push({ name: 'f', level: 1, syms: [] }); S.cur = 1; add(1, 'a', 'var int', 2);
+  snap(2, 'A function declaration. First add <code>f</code> to the <em>global</em> scope, then open a new scope named <code>f</code> and make it current. The parameter <code>a</code> goes into the new scope.', ['0:f', '1:a']);
+  snap(3, 'The <code>{</code> that starts the function body. It does <b>not</b> open another scope: parameters and body locals share the function\'s scope.');
+  add(1, 'b', 'var int', 4); snap(4, 'A local declaration: add <code>b</code> to the current scope <code>f</code>.', ['1:b']);
+  use(1, 'b', 5); use(1, 'a', 5); use(0, 'g', 5);
+  snap(5, 'Three uses. <code>b</code> and <code>a</code> are found in the current scope. <code>g</code> is not, so the search follows the parent link and finds it in global. Line 5 is appended to all three.', ['1:b', '1:a', '0:g']);
+  S.scopes.push({ name: 'f (nested block)', level: 2, syms: [] }); S.cur = 2;
+  snap(6, 'A compound statement that is not a function body: open a nested scope, whose parent is <code>f</code>.');
+  add(2, 'a', 'var int', 7); snap(7, 'A second <code>a</code>. The redefinition check looks at the <em>current</em> scope only, finds nothing, so this is legal shadowing.', ['2:a']);
+  use(2, 'a', 8); use(1, 'b', 8);
+  snap(8, 'Lookup of <code>a</code> starts in the innermost scope and stops at the first match: the inner <code>a</code>. <code>b</code> is not here; it is found one level out.', ['2:a', '1:b']);
+  S.cur = 1; snap(9, 'Leaving the block: the current scope goes back to <code>f</code>. The nested scope is not deleted; pass 2 will need it.');
+  add(1, 'c', 'var undetermined', 10);
+  snap(10, '<code>c</code> is in no scope: <b>Error: undeclared variable "c" is used at line 10</b>. Then it is implicitly declared in the current scope with type <em>undetermined</em>, so that later uses do not repeat the error.', ['1:c']);
+  S.cur = 0; snap(11, 'End of the function: back to the global scope. The walk continues with the next declaration, if any.');
+  G.stepper('scope', {
+    n: steps.length, captions: steps.map(s => s.cap), interval: 3000,
+    render(i) {
+      const s = steps[i];
+      document.getElementById('scSrc').innerHTML = src.map((l, k) => '<div class="' + (k + 1 === s.line ? 'cur' : '') + '"><span class="ln">' + (k + 1) + '</span>' + G.esc(l) + '</div>').join('');
+      document.getElementById('scTabs').innerHTML = s.state.scopes.map((sc, si) =>
+        '<div class="box" style="margin:0 0 8px ' + (sc.level * 18) + 'px;padding:8px 12px' + (si === s.state.cur ? ';border-color:var(--hl);border-width:2px' : '') + '">' +
+        '<div style="font:700 13px var(--mono)' + (si === s.state.cur ? ';background:var(--hl);color:#111;display:inline-block;padding:0 6px;border-radius:4px' : '') + '">scope ' + G.esc(sc.name) + ' · level ' + sc.level + '</div>' +
+        '<div class="chips">' + (sc.syms.length ? sc.syms.map(y => '<span class="chip' + (s.hot.includes(si + ':' + y.n) ? ' hot' : /undetermined/.test(y.k) ? ' bad' : ' dim') + '">' + y.n + ' : ' + y.k + ' · ' + y.lines.join(' ') + '</span>').join('') : '<span class="chip dim">(empty)</span>') + '</div></div>').join('');
+    }
+  });
+
+  /* ---------- hash ---------- */
+  function showHash() {
+    const name = document.getElementById('hashIn').value;
+    let temp = 0, rows = '<tr><th>char</th><th>code</th><th>(temp × 16 + code)</th><th>mod 211 → new temp</th></tr>';
+    for (const ch of name) {
+      const code = ch.charCodeAt(0), raw = temp * 16 + code, nt = raw % 211;
+      rows += '<tr><td class="c"><code>' + G.esc(ch) + '</code></td><td class="c">' + code + '</td><td>' + temp + ' × 16 + ' + code + ' = ' + raw + '</td><td class="c"><b>' + nt + '</b></td></tr>';
+      temp = nt;
+    }
+    document.getElementById('hashTab').innerHTML = rows;
+    document.getElementById('hashCap').innerHTML = name ? '<code>' + G.esc(name) + '</code> belongs in bucket <b>' + temp + '</b> of 211.' : 'Type a name.';
+  }
+  document.getElementById('hashIn').addEventListener('input', showHash);
+  document.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', () => { document.getElementById('hashIn').value = b.dataset.h; showHash(); }));
+  showHash();
+})();
+</script>
+</body>
+</html>

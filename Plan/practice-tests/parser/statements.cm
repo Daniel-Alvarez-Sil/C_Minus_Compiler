@@ -1,0 +1,9 @@
+int f(int a[], int n)
+{
+    int i;
+    ;
+    while (i < n) i = i + 1;
+    if (i) { } else return a[0];
+    { int j; j = i; }
+    return;
+}

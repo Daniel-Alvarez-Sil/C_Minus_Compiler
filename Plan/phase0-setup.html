@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 0 · Setup & foundations — C-Minus plan</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="side" id="side"></aside>
+<main>
+
+<div class="kicker">Phase 0 · about 4–6 hours · nothing graded yet</div>
+<h1>Setup & foundations</h1>
+<p class="lead">Before you change a single line you need three things: a build environment identical to the grader's, a mental map of the skeleton you were handed, and the handful of C features that skeleton leans on. This phase gives you all three and ends with you running the original TINY scanner.</p>
+
+<div class="box task"><span class="tag">You are done with this phase when</span>
+<ul>
+<li>You can start the Docker container and see your project files inside it.</li>
+<li>You have built and run the unmodified TINY scanner on a TINY program.</li>
+<li>For each file in the skeleton you can say in one sentence what it is for.</li>
+<li>You can explain <code>enum</code>, <code>struct</code>, <code>union</code>, a linked list and a function pointer using the skeleton's own code as examples.</li>
+</ul>
+</div>
+
+<h2>1 · The environment: why Docker, and what the commands mean</h2>
+<p>Your code will be compiled and run on the grader's machine. Docker gives you a small, disposable Linux computer (a <b>container</b>) built from a recipe (the <code>Dockerfile</code>), so that "it works on my machine" and "it works on the grader's machine" become the same statement. The recipe you were given installs Ubuntu 22.04 with <code>gcc</code>, <code>make</code>, <code>flex</code>, <code>bison</code>, <code>gdb</code> and <code>valgrind</code>.</p>
+
+<figure>
+<svg viewBox="0 0 900 330" role="img" aria-label="Windows contains WSL which runs Docker; a folder is shared between WSL and the container">
+  <defs><marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <rect class="boxm" x="10" y="10" width="880" height="310" rx="14"/><text x="28" y="36" class="lbl" font-weight="700">Windows (your laptop)</text>
+  <text x="28" y="56" class="small">VS Code and your browser run here</text>
+  <rect class="boxa" x="40" y="70" width="820" height="235" rx="12"/><text x="58" y="96" class="lbl" font-weight="700">WSL 2 (Ubuntu): a real Linux running beside Windows</text>
+  <rect class="boxr" x="70" y="115" width="330" height="165" rx="10"/><text x="88" y="140" class="lbl" font-weight="700">Your files</text>
+  <text x="88" y="164" class="mono" font-size="12.5">~/Korea/Compi/</text>
+  <text x="104" y="184" class="mono" font-size="12.5">Resources/   (given, do not edit)</text>
+  <text x="104" y="204" class="mono" font-size="12.5">Plan/        (this guide)</text>
+  <text x="104" y="224" class="mono" font-size="12.5">p1_scanner/  p2_parser/</text>
+  <text x="104" y="244" class="mono" font-size="12.5">p3_semantic/</text>
+  <text x="88" y="268" class="small">you edit here, with VS Code</text>
+  <rect class="boxg" x="500" y="115" width="330" height="165" rx="10"/><text x="518" y="140" class="lbl" font-weight="700">Docker container "compiler2026"</text>
+  <text x="518" y="164" class="mono" font-size="12.5">/work/   ← the very same folder</text>
+  <text x="518" y="190" class="lbl">gcc · make · flex · bison · gdb</text>
+  <text x="518" y="268" class="small">you build and run here, in a terminal</text>
+  <path class="edge flow" marker-end="url(#pa)" marker-start="url(#pa)" d="M402,197 L498,197"/>
+  <text x="450" y="186" text-anchor="middle" class="small">-v "$PWD":/work</text>
+  <text x="450" y="216" text-anchor="middle" class="small">one folder,</text><text x="450" y="230" text-anchor="middle" class="small">two views</text>
+</svg>
+<figcaption>The <code>-v</code> option does not copy anything. It makes one folder appear in two places. Save a file in VS Code and the container sees the new version instantly; build inside the container and the executable appears in your folder.</figcaption>
+</figure>
+
+<h3>One-time setup</h3>
+<p>The slides (pages 3–7) install Docker inside WSL with <code>apt</code>. On this machine a different situation exists: Docker Desktop for Windows is installed, but typing <code>docker</code> inside WSL currently answers <em>"The command 'docker' could not be found in this WSL 2 distro. We recommend to activate the WSL integration in Docker Desktop settings."</em> You have two ways forward; pick one.</p>
+<div class="grid2">
+<div class="box idea"><span class="tag">Option A · use Docker Desktop</span>
+<p>Open Docker Desktop on Windows → Settings → Resources → WSL integration → switch on your Ubuntu distro → Apply. Open a new WSL terminal and run <code>docker --version</code>.</p></div>
+<div class="box idea"><span class="tag">Option B · follow the slides exactly</span>
+<pre class="term">sudo apt-get update
+sudo apt install docker.io
+sudo systemctl start docker
+sudo systemctl enable docker
+sudo usermod -aG docker $USER
+exit            # then in PowerShell: wsl --shutdown, and reopen WSL</pre></div>
+</div>
+
+<h3>Build the image, start the container</h3>
+<pre class="term">cd ~/Korea/Compi/Resources/compiler2026_project
+docker build -t cs-compiler-hw:1.0 .          # reads ./Dockerfile, takes a few minutes the first time
+
+cd ~/Korea/Compi
+docker run --name compiler2026 --rm -it -v "$PWD":/work -w /work cs-compiler-hw:1.0</pre>
+<div class="tablewrap"><table>
+<tr><th>Piece</th><th>Meaning</th></tr>
+<tr><td><code>docker build -t NAME .</code></td><td>Follow the recipe in the current folder's <code>Dockerfile</code> and store the result as an <b>image</b> called NAME. An image is a frozen snapshot; you build it once.</td></tr>
+<tr><td><code>docker run … IMAGE</code></td><td>Start a <b>container</b>: a running copy of the image.</td></tr>
+<tr><td><code>--name compiler2026</code></td><td>Give the container a name so you can refer to it.</td></tr>
+<tr><td><code>--rm</code></td><td>Delete the container when you <code>exit</code>. Nothing is lost, because your files live in the shared folder, not in the container.</td></tr>
+<tr><td><code>-it</code></td><td>Interactive, with a terminal: you get a shell prompt inside.</td></tr>
+<tr><td><code>-v "$PWD":/work</code></td><td>Share the current host folder as <code>/work</code> inside.</td></tr>
+<tr><td><code>-w /work</code></td><td>Start in that folder.</td></tr>
+</table></div>
+<p>You will see a prompt like <code>root@3f2a…:/work#</code>. Type <code>ls</code>; you should see <code>Resources</code> and <code>Plan</code>. Type <code>flex --version</code> and <code>bison --version</code> to confirm the tools exist. Leave with <code>exit</code>.</p>
+
+<div class="box trap"><span class="tag">Two small traps</span>
+<ul>
+<li>Inside the container you are <code>root</code>, so files created there (object files, executables) belong to root. If VS Code later refuses to delete one, run <code>make clean</code> <em>inside the container</em> instead.</li>
+<li>If <code>docker run</code> says the name <code>compiler2026</code> is already in use, an old container is still running in another terminal. Either use that terminal or run <code>docker rm -f compiler2026</code>.</li>
+</ul></div>
+
+<h3>Lay out your workspace</h3>
+<p>Each project has its own Makefile and is handed in separately, and each later project starts from a copy of the previous one. Give every project its own folder so that a finished project can never be damaged by later work.</p>
+<pre class="term">cd ~/Korea/Compi
+tar -xzf Resources/compiler2026_project/skeleton.tar.gz      # creates compiler_project/ (keep it pristine)
+mkdir p0_warmup p1_scanner
+git init &amp;&amp; printf '*.o\nlex.yy.c\ny.tab.*\ny.output\ncminus_*\n' &gt; .gitignore</pre>
+
+<h2>2 · A tour of the skeleton</h2>
+<p>The skeleton is a complete compiler for <b>TINY</b>, the teaching language from Kenneth Louden's textbook <em>Compiler Construction: Principles and Practice</em>. TINY has no functions, no declarations, statements separated by semicolons and comments in curly braces. Here is a whole TINY program:</p>
+<pre>{ sample TINY program }
+read x;
+if 0 &lt; x then
+  fact := 1
+end</pre>
+<p>You will not write TINY, but you need to read the TINY compiler, because every one of your projects is "change this TINY file until it handles C-Minus".</p>
+
+<figure>
+<svg viewBox="0 0 900 300" role="img" aria-label="Call flow of the skeleton compiler">
+  <defs><marker id="pb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <rect class="boxm" x="20" y="115" width="120" height="70" rx="10"/><text x="80" y="145" text-anchor="middle" class="lbl" font-weight="700">main.c</text><text x="80" y="165" text-anchor="middle" class="small">main()</text>
+  <rect class="boxa" x="215" y="20" width="170" height="70" rx="10"/><text x="300" y="48" text-anchor="middle" class="lbl" font-weight="700">scan.c  or  lex.yy.c</text><text x="300" y="68" text-anchor="middle" class="small">getToken() → one token</text>
+  <rect class="boxg" x="215" y="115" width="170" height="70" rx="10"/><text x="300" y="143" text-anchor="middle" class="lbl" font-weight="700">y.tab.c (from cminus.y)</text><text x="300" y="163" text-anchor="middle" class="small">parse() → TreeNode*</text>
+  <rect class="boxw" x="215" y="210" width="170" height="70" rx="10"/><text x="300" y="238" text-anchor="middle" class="lbl" font-weight="700">analyze.c</text><text x="300" y="258" text-anchor="middle" class="small">buildSymtab(), typeCheck()</text>
+  <rect class="boxm" x="470" y="210" width="150" height="70" rx="10"/><text x="545" y="238" text-anchor="middle" class="lbl" font-weight="700">symtab.c</text><text x="545" y="258" text-anchor="middle" class="small">st_insert(), st_lookup()</text>
+  <rect class="boxm" x="700" y="67" width="180" height="70" rx="10"/><text x="790" y="95" text-anchor="middle" class="lbl" font-weight="700">util.c</text><text x="790" y="115" text-anchor="middle" class="small">printToken, printTree,</text><text x="790" y="129" text-anchor="middle" class="small">newStmtNode, copyString</text>
+  <rect class="boxm" x="700" y="180" width="180" height="56" rx="10"/><text x="790" y="205" text-anchor="middle" class="lbl" font-weight="700">globals.h</text><text x="790" y="223" text-anchor="middle" class="small">included by everything</text>
+  <path class="edge" marker-end="url(#pb)" d="M140,135 L213,65"/><text x="150" y="88" class="small">P1: loop</text>
+  <path class="edge" marker-end="url(#pb)" d="M140,150 L213,150"/><text x="150" y="143" class="small">P2, P3</text>
+  <path class="edge" marker-end="url(#pb)" d="M140,165 L213,235"/><text x="150" y="222" class="small">P3</text>
+  <path class="edge" marker-end="url(#pb)" d="M300,115 L300,92"/><text x="308" y="107" class="small">asks for tokens</text>
+  <path class="edge" marker-end="url(#pb)" d="M385,245 L468,245"/>
+  <path class="edge" marker-end="url(#pb)" d="M385,55 L698,92"/><path class="edge" marker-end="url(#pb)" d="M385,150 L698,108"/>
+</svg>
+<figcaption>Who calls whom. In Project 1, <code>main</code> calls <code>getToken()</code> in a loop. In Projects 2 and 3, <code>main</code> calls <code>parse()</code>, and the parser pulls tokens from the scanner whenever it needs the next one.</figcaption>
+</figure>
+
+<h3>The switches in main.c</h3>
+<p><code>main.c</code> contains three <code>#define</code>s and five <code>int</code> flags. The <code>#define</code>s are examined by the <b>preprocessor</b> before compilation: code inside a false <code>#if</code> is removed entirely, as if you had deleted it. The <code>int</code> flags are ordinary variables read while the program runs. Play with them here until the output never surprises you.</p>
+
+<figure id="flags" class="anim">
+  <div class="grid2">
+    <div>
+      <h4 style="margin-top:0">Compile-time (#define)</h4>
+      <label><input type="checkbox" id="fNP"> NO_PARSE = TRUE</label><br>
+      <label><input type="checkbox" id="fNA"> NO_ANALYZE = TRUE</label><br>
+      <label><input type="checkbox" id="fNC"> NO_CODE = TRUE</label>
+      <h4>Run-time (int)</h4>
+      <label><input type="checkbox" id="fES"> EchoSource</label><br>
+      <label><input type="checkbox" id="fTS"> TraceScan</label><br>
+      <label><input type="checkbox" id="fTP"> TraceParse</label><br>
+      <label><input type="checkbox" id="fTA"> TraceAnalyze</label>
+      <div style="margin-top:10px">
+        <button type="button" class="btn" data-preset="p1">Project 1 preset</button>
+        <button type="button" class="btn" data-preset="p2">Project 2 preset</button>
+        <button type="button" class="btn" data-preset="p3">Project 3 preset</button>
+      </div>
+    </div>
+    <div>
+      <h4 style="margin-top:0">What main() will do</h4>
+      <div id="flagOut" class="outlines" style="white-space:pre-wrap"></div>
+    </div>
+  </div>
+  <figcaption>The presets are the settings shown on slides 16, 60 and 100.</figcaption>
+</figure>
+
+<h3>File by file</h3>
+<div class="tablewrap"><table>
+<tr><th>File</th><th>Read it for</th><th>Key things inside</th></tr>
+<tr><td><code>globals.h</code></td><td>The vocabulary shared by every file</td><td><code>TokenType</code> enum; <code>TreeNode</code> struct; <code>extern</code> declarations of <code>source</code>, <code>listing</code>, <code>lineno</code> and the trace flags</td></tr>
+<tr><td><code>main.c</code></td><td>The order of events</td><td>Opens the file, prints the header line, runs the pipeline as far as the switches allow. The global variables are actually <em>created</em> here.</td></tr>
+<tr><td><code>scan.c</code></td><td>How characters become tokens</td><td><code>getNextChar</code>, <code>ungetNextChar</code>, the reserved-word table, and <code>getToken</code>: one big <code>switch</code> inside a <code>while</code></td></tr>
+<tr><td><code>util.c</code></td><td>Printing and node construction</td><td><code>printToken</code>, <code>newStmtNode</code>, <code>newExpNode</code>, <code>copyString</code>, <code>printTree</code> with its <code>INDENT</code> macros</td></tr>
+<tr><td><code>lex/cminus.l</code></td><td>The Flex version of the scanner</td><td>Despite the file name, its content is TINY's specification. You will rewrite its rules.</td></tr>
+<tr><td><code>yacc/tiny.y</code></td><td>The Bison grammar for TINY</td><td>Rules with <code>$$</code>, <code>$1</code>…; the <code>stmt_seq</code> list-building pattern</td></tr>
+<tr><td><code>yacc/globals.h</code></td><td>The globals.h variant for Bison</td><td>No token enum; it includes <code>y.tab.h</code>, which Bison generates</td></tr>
+<tr><td><code>symtab.c</code></td><td>A hash table with chaining</td><td><code>hash</code>, <code>st_insert</code>, <code>st_lookup</code>, <code>printSymTab</code></td></tr>
+<tr><td><code>analyze.c</code></td><td>Walking a tree with callbacks</td><td><code>traverse(t, preProc, postProc)</code>, <code>insertNode</code>, <code>checkNode</code></td></tr>
+</table></div>
+
+<h2>3 · How the build works (Makefile in five minutes)</h2>
+<p>A C program is built in two steps: each <code>.c</code> file is <b>compiled</b> on its own into an object file (<code>.o</code>), then the object files are <b>linked</b> into one executable. A <code>Makefile</code> lists these steps as rules of the form "<em>target</em>: <em>things it depends on</em>, then on the next line, starting with a TAB character, the command that makes it". <code>make</code> rebuilds only what is older than something it depends on.</p>
+<figure>
+<svg viewBox="0 0 900 270" role="img" aria-label="Dependency graph of the Project 1 Makefile">
+  <defs><marker id="pc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <g class="mono" font-size="13">
+  <rect class="boxm" x="20" y="20" width="110" height="36" rx="7"/><text x="75" y="43" text-anchor="middle">main.c</text>
+  <rect class="boxm" x="20" y="75" width="110" height="36" rx="7"/><text x="75" y="98" text-anchor="middle">util.c</text>
+  <rect class="boxm" x="20" y="130" width="110" height="36" rx="7"/><text x="75" y="153" text-anchor="middle">scan.c</text>
+  <rect class="boxw" x="20" y="205" width="110" height="36" rx="7"/><text x="75" y="228" text-anchor="middle">cminus.l</text>
+  <rect class="boxw" x="230" y="205" width="110" height="36" rx="7"/><text x="285" y="228" text-anchor="middle">lex.yy.c</text>
+  <rect class="boxa" x="440" y="20" width="110" height="36" rx="7"/><text x="495" y="43" text-anchor="middle">main.o</text>
+  <rect class="boxa" x="440" y="75" width="110" height="36" rx="7"/><text x="495" y="98" text-anchor="middle">util.o</text>
+  <rect class="boxa" x="440" y="130" width="110" height="36" rx="7"/><text x="495" y="153" text-anchor="middle">scan.o</text>
+  <rect class="boxa" x="440" y="205" width="110" height="36" rx="7"/><text x="495" y="228" text-anchor="middle">lex.yy.o</text>
+  <rect class="boxg" x="720" y="60" width="160" height="42" rx="7"/><text x="800" y="86" text-anchor="middle" font-weight="700">cminus_cimpl</text>
+  <rect class="boxg" x="720" y="180" width="160" height="42" rx="7"/><text x="800" y="206" text-anchor="middle" font-weight="700">cminus_lex</text>
+  </g>
+  <path class="edge" marker-end="url(#pc)" d="M130,38 L438,38"/><path class="edge" marker-end="url(#pc)" d="M130,93 L438,93"/><path class="edge" marker-end="url(#pc)" d="M130,148 L438,148"/>
+  <path class="edge" marker-end="url(#pc)" d="M130,223 L228,223"/><path class="edge" marker-end="url(#pc)" d="M340,223 L438,223"/>
+  <text x="180" y="216" text-anchor="middle" class="small">flex</text><text x="390" y="216" text-anchor="middle" class="small">gcc -c</text><text x="285" y="30" text-anchor="middle" class="small">gcc -c  (compile only)</text>
+  <path class="edge" marker-end="url(#pc)" d="M550,38 L718,72"/><path class="edge" marker-end="url(#pc)" d="M550,93 L718,82"/><path class="edge" marker-end="url(#pc)" d="M550,148 L718,92"/>
+  <path class="edge" marker-end="url(#pc)" d="M550,45 L718,190"/><path class="edge" marker-end="url(#pc)" d="M550,100 L718,200"/><path class="edge" marker-end="url(#pc)" d="M550,223 L718,208"/>
+  <text x="640" y="52" class="small">link</text><text x="610" y="238" class="small">link with -lfl</text>
+</svg>
+<figcaption>The Project 1 Makefile builds two programs from mostly the same files. <code>cminus_cimpl</code> gets its <code>getToken</code> from your <code>scan.c</code>; <code>cminus_lex</code> gets it from <code>lex.yy.c</code>, which Flex generates from <code>cminus.l</code>. Both share <code>main.o</code> and <code>util.o</code>.</figcaption>
+</figure>
+<div class="box warn"><span class="tag">Know this</span>
+<ul>
+<li>The Makefile expects all source files <b>in the same folder as itself</b>, with <code>cminus.l</code> copied out of <code>lex/</code>.</li>
+<li>Command lines in a Makefile must begin with a real TAB. If you ever see <code>*** missing separator</code>, an editor turned a tab into spaces.</li>
+<li><code>-W -Wall</code> switches on warnings. A warning does not stop the build, but read each one: "implicit declaration of function" almost always means a real bug or a missing <code>#include</code>.</li>
+</ul></div>
+
+<h2>4 · The C you need, taught through the skeleton</h2>
+<p>You do not need all of C. You need these seven ideas, and the skeleton contains a real example of each.</p>
+
+<h3>4.1 · <code>enum</code>: names for small integers</h3>
+<pre class="c">typedef enum { ENDFILE, ERROR, IF, THEN, ELSE /* ... */ } TokenType;</pre>
+<p>The compiler numbers the names 0, 1, 2, … in order. So <code>ENDFILE</code> is 0 and <code>ERROR</code> is 1. A variable of type <code>TokenType</code> is just an integer with readable names, which is why you can <code>switch</code> on it and print it with <code>%d</code>. Remember that <code>ENDFILE == 0</code>; it matters in Phase 2.</p>
+
+<h3>4.2 · <code>struct</code> and <code>union</code>: the tree node</h3>
+<figure>
+<svg viewBox="0 0 900 250" role="img" aria-label="Memory layout of one TreeNode">
+  <g class="mono" font-size="12.5">
+  <rect class="boxa" x="20" y="60" width="90" height="56"/><text x="65" y="84" text-anchor="middle">child[0]</text><text x="65" y="102" text-anchor="middle" class="small">pointer</text>
+  <rect class="boxa" x="110" y="60" width="90" height="56"/><text x="155" y="84" text-anchor="middle">child[1]</text><text x="155" y="102" text-anchor="middle" class="small">pointer</text>
+  <rect class="boxa" x="200" y="60" width="90" height="56"/><text x="245" y="84" text-anchor="middle">child[2]</text><text x="245" y="102" text-anchor="middle" class="small">pointer</text>
+  <rect class="boxg" x="290" y="60" width="90" height="56"/><text x="335" y="84" text-anchor="middle">sibling</text><text x="335" y="102" text-anchor="middle" class="small">pointer</text>
+  <rect class="boxm" x="380" y="60" width="80" height="56"/><text x="420" y="84" text-anchor="middle">lineno</text><text x="420" y="102" text-anchor="middle" class="small">int</text>
+  <rect class="boxm" x="460" y="60" width="90" height="56"/><text x="505" y="84" text-anchor="middle">nodekind</text><text x="505" y="102" text-anchor="middle" class="small">StmtK | ExpK</text>
+  <rect class="boxw" x="550" y="60" width="110" height="56"/><text x="605" y="84" text-anchor="middle">kind</text><text x="605" y="102" text-anchor="middle" class="small">union</text>
+  <rect class="boxw" x="660" y="60" width="130" height="56"/><text x="725" y="84" text-anchor="middle">attr</text><text x="725" y="102" text-anchor="middle" class="small">union</text>
+  <rect class="boxm" x="790" y="60" width="90" height="56"/><text x="835" y="84" text-anchor="middle">type</text><text x="835" y="102" text-anchor="middle" class="small">ExpType</text>
+  <path class="edge" d="M660,116 L600,160 M790,116 L850,160"/>
+  <rect class="boxw" x="600" y="160" width="250" height="26"/><text x="725" y="178" text-anchor="middle">op      (which operator)</text>
+  <rect class="boxw" x="600" y="186" width="250" height="26"/><text x="725" y="204" text-anchor="middle">val     (the number)</text>
+  <rect class="boxw" x="600" y="212" width="250" height="26"/><text x="725" y="230" text-anchor="middle">name    (pointer to text)</text>
+  </g>
+  <text x="20" y="36" class="lbl" font-weight="700">One TreeNode in memory (struct = all fields side by side)</text>
+  <text x="330" y="200" class="small" text-anchor="end">a union's members share the same bytes:</text>
+  <text x="330" y="216" class="small" text-anchor="end">only one of op / val / name is meaningful,</text>
+  <text x="330" y="232" class="small" text-anchor="end">and nodekind + kind tell you which</text>
+</svg>
+<figcaption>A <code>struct</code> stores all its fields at once. A <code>union</code> stores only one of its members at a time in a shared space. A plus node uses <code>attr.op</code>, a constant node uses <code>attr.val</code>, an identifier node uses <code>attr.name</code>. Writing one and reading another gives garbage: the classic bug is printing <code>attr.name</code> of a node that stored <code>attr.val</code>.</figcaption>
+</figure>
+
+<h3>4.3 · Pointers, <code>malloc</code>, and <code>NULL</code></h3>
+<p>A pointer is a variable holding the address of something else. <code>TreeNode * t</code> means "t holds the address of a TreeNode". <code>t-&gt;lineno</code> means "the <code>lineno</code> field of the node t points at". <code>malloc(sizeof(TreeNode))</code> asks the system for a fresh block big enough for one node and returns its address. <code>NULL</code> is the "points at nothing" value; following a NULL pointer (<code>t-&gt;lineno</code> when <code>t == NULL</code>) crashes with <em>Segmentation fault</em>. Nine out of ten crashes in this project are exactly that.</p>
+
+<h3>4.4 · Linked lists: the <code>sibling</code> field</h3>
+<figure>
+<svg viewBox="0 0 900 190" role="img" aria-label="A parent node with one child pointer leading to a chain of sibling nodes">
+  <defs><marker id="pd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <rect class="boxa" x="60" y="15" width="170" height="42" rx="8"/><text x="145" y="41" text-anchor="middle" class="lbl">Compound Statement</text>
+  <rect class="boxr" x="60" y="120" width="150" height="42" rx="8"/><text x="135" y="146" text-anchor="middle" class="lbl">statement 1</text>
+  <rect class="boxr" x="300" y="120" width="150" height="42" rx="8"/><text x="375" y="146" text-anchor="middle" class="lbl">statement 2</text>
+  <rect class="boxr" x="540" y="120" width="150" height="42" rx="8"/><text x="615" y="146" text-anchor="middle" class="lbl">statement 3</text>
+  <text x="800" y="146" class="lbl mono">NULL</text>
+  <path class="edge" marker-end="url(#pd)" d="M120,57 L120,118"/><text x="128" y="92" class="small">child[1]</text>
+  <path class="edge" marker-end="url(#pd)" d="M210,141 L298,141"/><text x="254" y="133" text-anchor="middle" class="small">sibling</text>
+  <path class="edge" marker-end="url(#pd)" d="M450,141 L538,141"/><text x="494" y="133" text-anchor="middle" class="small">sibling</text>
+  <path class="edge" marker-end="url(#pd)" d="M690,141 L792,141"/><text x="740" y="133" text-anchor="middle" class="small">sibling</text>
+</svg>
+<figcaption>A node has room for only three children, yet a block can contain any number of statements. The trick: the parent points at the <em>first</em> one, and each statement points at the next through <code>sibling</code>. The last one's <code>sibling</code> is <code>NULL</code>. To add one at the end you walk the chain until <code>t-&gt;sibling == NULL</code>. You will write that loop in Phase 3.</figcaption>
+</figure>
+
+<h3>4.5 · Strings are character arrays</h3>
+<p>C has no string type. <code>char tokenString[41]</code> is 41 characters in a row; the text ends at the first <code>'\0'</code> character. Consequences you must remember:</p>
+<ul>
+<li>Compare with <code>strcmp(a, b)</code>, which returns <b>0 when equal</b>. That is why the skeleton writes <code>if (!strcmp(s, reservedWords[i].str))</code>. Comparing with <code>==</code> compares addresses, not text.</li>
+<li><code>tokenString</code> is <b>one shared buffer</b>, overwritten by every new token. If a tree node must remember a name, it needs its own copy: that is what <code>copyString</code> in <code>util.c</code> does (malloc a new block, copy the characters in). Storing the address of <code>tokenString</code> itself is a famous bug: every identifier in your tree ends up with the name of the last token read.</li>
+<li>Characters are small integers. <code>getNextChar</code> returns an <code>int</code>, not a <code>char</code>, so that it can also return the special value <code>EOF</code> (−1), which is not a character.</li>
+</ul>
+
+<h3>4.6 · Globals, <code>extern</code>, and header guards</h3>
+<p><code>int lineno = 0;</code> in <code>main.c</code> <em>creates</em> the variable. <code>extern int lineno;</code> in <code>globals.h</code> only <em>announces</em> that it exists somewhere, so every file that includes the header may use it. The lines <code>#ifndef _GLOBALS_H_ … #endif</code> around a header make a second <code>#include</code> of the same header harmless. The word <code>static</code> on a function or global means "visible only inside this file".</p>
+
+<h3>4.7 · Function pointers: passing a function as an argument</h3>
+<pre class="c">static void traverse(TreeNode * t,
+                     void (* preProc)(TreeNode *),
+                     void (* postProc)(TreeNode *));
+
+traverse(syntaxTree, insertNode, nullProc);   /* from analyze.c */</pre>
+<p>The second and third parameters are not data; they are <em>functions</em>. <code>traverse</code> walks the whole tree and calls <code>preProc(t)</code> when it arrives at a node and <code>postProc(t)</code> when it leaves. The same walking code therefore serves two different jobs, depending on which functions you hand it. You will meet this again in Phase 4.</p>
+
+<h2>5 · Warm-up: run the TINY scanner before changing it</h2>
+<p>This proves your environment works and shows you the output style you are about to imitate. Do it in a throw-away folder.</p>
+<div class="box task"><span class="tag">Tasks</span>
+<ul class="check">
+<li>Copy <code>main.c util.c util.h scan.c scan.h globals.h</code> from <code>compiler_project/</code> into <code>p0_warmup/</code>, together with the Project 1 <code>Makefile</code>.</li>
+<li>Inside the container run <code>make cminus_cimpl</code>. Read the error: <code>parse.h: No such file</code>. Find in <code>main.c</code> why it wants that file. (Answer: <code>NO_PARSE</code> is FALSE, so the <code>#else</code> branch is compiled.)</li>
+<li>In <code>main.c</code> set <code>NO_PARSE</code> to <code>TRUE</code>, and set <code>EchoSource</code> and <code>TraceScan</code> to <code>TRUE</code>. Build again. Three warnings appear, no errors.</li>
+<li>Create <code>sample.tny</code> with the five-line TINY program shown in section 2 and run <code>./cminus_cimpl sample.tny</code>.</li>
+<li>Compare with the expected output below. Then answer the reading questions without running anything.</li>
+</ul></div>
+<pre class="out">
+TINY COMPILATION: sample.tny
+   1: { sample TINY program }
+   2: read x;
+	2: reserved word: read
+	2: ID, name= x
+	2: ;
+   3: if 0 &lt; x then
+	3: reserved word: if
+	3: NUM, val= 0
+	3: &lt;
+	3: ID, name= x
+	3: reserved word: then
+   4:   fact := 1
+	4: ID, name= fact
+	4: :=
+	4: NUM, val= 1
+   5: end
+	5: reserved word: end
+	6: EOF</pre>
+
+<h3>Reading questions (answer on paper first)</h3>
+<details><summary>Line 1 of the source produced no tokens. Which lines of scan.c made that happen?</summary>
+<p>In state <code>START</code>, the character <code>{</code> sets <code>save = FALSE</code> and moves to <code>INCOMMENT</code>. In <code>INCOMMENT</code> every character is dropped until <code>}</code>, which moves back to <code>START</code>. No token is ever finished, so nothing is printed. A comment is simply a detour inside one call of <code>getToken</code>.</p></details>
+<details><summary>Token lines start with a TAB, echoed source lines start with spaces. Where do both come from?</summary>
+<p>Source echo: <code>fprintf(listing,"%4d: %s",lineno,lineBuf)</code> in <code>getNextChar</code> (width 4, padded with spaces). Token lines: <code>fprintf(listing,"\t%d: ",lineno)</code> at the end of <code>getToken</code>, followed by <code>printToken</code>.</p></details>
+<details><summary>Why does EOF report line 6 when the file has 5 lines?</summary>
+<p><code>getNextChar</code> does <code>lineno++</code> <em>before</em> trying to read the next line. When the read fails at end of file, the counter has already been bumped to 6.</p></details>
+<details><summary>"read" is printed as a reserved word, but there is no state for reserved words. How is it recognised?</summary>
+<p>It is scanned as an ordinary identifier in state <code>INID</code>. When the token is finished, <code>reservedLookup(tokenString)</code> searches the <code>reservedWords</code> table; if the text is found there the token type is replaced, otherwise it stays <code>ID</code>.</p></details>
+<details><summary>What would this scanner print for <code>x1</code>?</summary>
+<p><code>ID, name= x</code> then <code>NUM, val= 1</code>. TINY identifiers are letters only: in <code>INID</code> the test is <code>!isalpha(c)</code>, so the digit ends the identifier. C-Minus identifiers may contain digits after the first letter, so this is one of the things you will change.</p></details>
+
+<div class="box exam"><span class="tag">Exam angle</span>
+<p>Questions about this phase are usually "what happens if" questions on the switches: <em>What does the program print with NO_PARSE FALSE, NO_ANALYZE TRUE, TraceScan TRUE and TraceParse TRUE?</em> (Tokens appear as the parser asks for them, then the tree.) Use the flag explorer above until you can answer any combination from memory.</p></div>
+
+<h2>6 · Phase checklist</h2>
+<ul class="check">
+<li><code>docker run …</code> gives me a shell where <code>ls</code> shows my project and <code>flex --version</code> works.</li>
+<li>I ran the TINY scanner and my output matched the expected output above.</li>
+<li>I answered all five reading questions correctly without running code.</li>
+<li>I can draw the TreeNode struct from memory and say what a union is.</li>
+<li>I can explain what <code>copyString</code> is for and what goes wrong without it.</li>
+<li>I created a git repository and made my first commit.</li>
+<li>I started <code>journal.md</code>.</li>
+</ul>
+
+<div class="pager" id="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+<script>
+(function () {
+  const ids = ['fNP', 'fNA', 'fNC', 'fES', 'fTS', 'fTP', 'fTA'];
+  const get = id => document.getElementById(id).checked;
+  const presets = { p1: [1, 0, 0, 0, 1, 0, 0], p2: [0, 1, 0, 0, 0, 1, 0], p3: [0, 0, 1, 0, 0, 0, 0] };
+  function show() {
+    const [NP, NA, NC, ES, TS, TP, TA] = ids.map(get);
+    const o = [];
+    o.push('print "C-MINUS COMPILATION: <file>"');
+    if (NP) {
+      o.push('loop: call getToken() until ENDFILE');
+      if (ES) o.push('   each source line is echoed with its number');
+      o.push(TS ? '   each token is printed  ← Project 1 output' : '   (TraceScan off: tokens are found but nothing is printed)');
+      o.push('parser, analyzer and code generator are not even compiled');
+      if (NA || NC) o.push('(NO_ANALYZE / NO_CODE no longer matter)');
+    } else {
+      o.push('call parse(): builds the syntax tree');
+      if (ES) o.push('   source lines echoed while scanning');
+      if (TS) o.push('   tokens printed as the parser requests them');
+      o.push(TP ? 'print "Syntax tree:" and the tree  ← Project 2 output' : '(TraceParse off: tree is built silently)');
+      if (NA) { o.push('stop here: analyzer not compiled'); if (NC) o.push('(NO_CODE no longer matters)'); }
+      else {
+        o.push('if no syntax error: buildSymtab(tree), then typeCheck(tree)');
+        o.push(TA ? '   symbol table and progress messages printed' : '   only error messages are printed  ← Project 3 output');
+        o.push(NC ? 'stop here: code generator not compiled' : 'call codeGen()  ✗ you do not have this in the course: link error');
+      }
+    }
+    document.getElementById('flagOut').textContent = o.map((s, i) => (s.startsWith(' ') || s.startsWith('(') ? '' : (i + 1) + '. ') + s).join('\n');
+  }
+  ids.forEach(id => document.getElementById(id).addEventListener('change', show));
+  document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
+    presets[b.dataset.preset].forEach((v, i) => { document.getElementById(ids[i]).checked = !!v; });
+    show();
+  }));
+  presets.p1.forEach((v, i) => { document.getElementById(ids[i]).checked = !!v; });
+  show();
+})();
+</script>
+</body>
+</html>

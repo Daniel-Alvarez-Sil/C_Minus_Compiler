@@ -1,0 +1,39 @@
+
+C-MINUS COMPILATION: precedence.cm
+
+Syntax tree:
+  Function Declaration: name = main, return type = void
+    Void Parameter
+    Compound Statement:
+      Op: -
+        Op: -
+          Variable: name = a
+          Variable: name = b
+        Variable: name = c
+      Op: +
+        Variable: name = a
+        Op: *
+          Variable: name = b
+          Variable: name = c
+      Op: *
+        Op: +
+          Variable: name = a
+          Variable: name = b
+        Variable: name = c
+      Assign:
+        Variable: name = a
+        Assign:
+          Variable: name = b
+          Const: 3
+      Call: function name = f
+        Call: function name = g
+          Const: 1
+        Variable: name = x
+          Op: +
+            Variable: name = i
+            Const: 1
+      Op: <
+        Variable: name = a
+        Op: +
+          Variable: name = b
+          Const: 1

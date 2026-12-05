@@ -1,0 +1,8 @@
+
+C-MINUS COMPILATION: slide42_var_declarations.cm
+
+Syntax tree:
+  Variable Declaration: name = x, type = int
+  Variable Declaration: name = x, type = void
+  Variable Declaration: name = x, type = int[]
+    Const: 3

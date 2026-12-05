@@ -1,0 +1,58 @@
+
+C-MINUS COMPILATION: exam_drill.cm
+
+Syntax tree:
+  Variable Declaration: name = total, type = int
+  Function Declaration: name = sum, return type = int
+    Parameter: name = a, type = int[]
+    Parameter: name = n, type = int
+    Compound Statement:
+      Variable Declaration: name = i, type = int
+      Assign:
+        Variable: name = i
+        Const: 0
+      Assign:
+        Variable: name = total
+        Const: 0
+      While Statement:
+        Op: <
+          Variable: name = i
+          Variable: name = n
+        Compound Statement:
+          Assign:
+            Variable: name = total
+            Op: +
+              Variable: name = total
+              Variable: name = a
+                Variable: name = i
+          Assign:
+            Variable: name = i
+            Op: +
+              Variable: name = i
+              Const: 1
+      Return Statement:
+        Variable: name = total
+  Function Declaration: name = main, return type = void
+    Void Parameter
+    Compound Statement:
+      Variable Declaration: name = data, type = int[]
+        Const: 4
+      Variable Declaration: name = k, type = int
+      Assign:
+        Variable: name = k
+        Call: function name = sum
+          Variable: name = data
+          Const: 4
+      If-Else Statement:
+        Op: >=
+          Variable: name = k
+          Const: 10
+        Call: function name = output
+          Variable: name = k
+        Call: function name = output
+          Variable: name = count
+      Assign:
+        Variable: name = data
+        Variable: name = k
+      Return Statement:
+        Const: 1

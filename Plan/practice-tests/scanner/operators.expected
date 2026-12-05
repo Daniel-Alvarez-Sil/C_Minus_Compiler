@@ -1,0 +1,47 @@
+
+C-MINUS COMPILATION: operators.cm
+	1: ID, name= a
+	1: <=
+	1: ID, name= b
+	1: >=
+	1: ID, name= c
+	1: ==
+	1: ID, name= d
+	1: !=
+	1: ID, name= e
+	2: ID, name= a
+	2: <
+	2: ID, name= b
+	2: >
+	2: ID, name= c
+	2: =
+	2: ID, name= d
+	3: ID, name= a
+	3: =
+	3: ID, name= b
+	3: ==
+	3: ID, name= c
+	3: ;
+	4: ID, name= x
+	4: [
+	4: ID, name= i
+	4: +
+	4: NUM, val= 1
+	4: ]
+	4: =
+	4: ID, name= f
+	4: (
+	4: ID, name= a
+	4: ,
+	4: ID, name= b
+	4: )
+	4: *
+	4: (
+	4: ID, name= c
+	4: -
+	4: ID, name= d
+	4: )
+	4: /
+	4: ID, name= e
+	4: ;
+	5: EOF

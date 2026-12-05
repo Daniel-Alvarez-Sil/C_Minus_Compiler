@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C-Minus Compiler — Self-Study Build Plan</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="side" id="side"></aside>
+<main>
+
+<div class="kicker">Hanyang University · Compilers · Fall 2026</div>
+<h1>Build the C-Minus compiler yourself: the full plan</h1>
+<p class="lead">Seven phases that take you from "I have a PDF and a tarball" to three working programs you can explain line by line in an exam. This plan teaches and guides; it deliberately does not contain the finished compiler, because writing it is how you learn it.</p>
+
+<div class="box tip"><span class="tag">How to read this plan</span>
+<p>Every phase page has the same shape: <b>concepts</b> (with pictures and step-through animations) → <b>tasks</b> in the order you should do them → <b>checkpoints</b> with the exact output you should see → <b>traps</b> → <b>self-test questions</b> with hidden answers. Tick the checkboxes as you go; your progress is remembered in this browser and summarised in the table below.</p>
+</div>
+
+<h2>What you are building</h2>
+<p>A compiler is a program that reads a program. Yours reads <b>C-Minus</b>, a tiny subset of C (only <code>int</code> and <code>void</code>, arrays, functions, <code>if</code>/<code>while</code>/<code>return</code>). The course splits the work into three graded projects, and code generation is explicitly <em>not</em> required.</p>
+
+<figure id="pipe">
+  <div class="grid2">
+    <div>
+      <h4 style="margin-top:0">Stage</h4>
+      <div class="chips" id="pipeStage"></div>
+      <h4>What the data looks like now</h4>
+      <div id="pipeView"></div>
+    </div>
+    <div>
+      <svg id="pipeTree" role="img" aria-label="Syntax tree for the example statement"></svg>
+    </div>
+  </div>
+  <figcaption>Step through to watch one line of C-Minus, <code>if (v == 0) return u;</code>, change shape as it moves through the compiler. Each stage is one of your projects.</figcaption>
+</figure>
+
+<h2>The seven phases</h2>
+<p>Time estimates are rough, for someone new to C tooling who works carefully. Spread them over days: these skills settle while you sleep.</p>
+<div class="tablewrap">
+<table>
+<tr><th>Phase</th><th>What you finish with</th><th>Course project</th><th class="c">Rough effort</th><th>Your progress</th></tr>
+<tr><td><a href="phase0-setup.html"><b>0 · Setup & foundations</b></a></td><td>Docker environment works; you have run the original TINY scanner; you can read every file in the skeleton</td><td>—</td><td class="c">4–6 h</td><td data-progress="phase0-setup.html"></td></tr>
+<tr><td><a href="phase1-scanner-dfa.html"><b>1 · Scanner by hand</b></a></td><td><code>cminus_cimpl</code>: a hand-written DFA in <code>scan.c</code> that prints tokens</td><td>Project 1, method 1</td><td class="c">6–9 h</td><td data-progress="phase1-scanner-dfa.html"></td></tr>
+<tr><td><a href="phase2-scanner-flex.html"><b>2 · Scanner with Flex</b></a></td><td><code>cminus_lex</code>: the same output, generated from regular expressions in <code>cminus.l</code></td><td>Project 1, method 2</td><td class="c">3–5 h</td><td data-progress="phase2-scanner-flex.html"></td></tr>
+<tr><td><a href="phase3-parser.html"><b>3 · Parser with Bison</b></a></td><td><code>cminus_parser</code>: builds and prints the abstract syntax tree, zero grammar conflicts</td><td>Project 2</td><td class="c">14–20 h</td><td data-progress="phase3-parser.html"></td></tr>
+<tr><td><a href="phase4-symbol-table.html"><b>4 · Symbol table & scopes</b></a></td><td>First half of <code>cminus_semantic</code>: scoped symbol table, undeclared / redefined / void-variable errors</td><td>Project 3, part 1</td><td class="c">10–14 h</td><td data-progress="phase4-symbol-table.html"></td></tr>
+<tr><td><a href="phase5-type-checking.html"><b>5 · Type checking</b></a></td><td>Second half of <code>cminus_semantic</code>: every type error reported with the exact message and line</td><td>Project 3, part 2</td><td class="c">10–14 h</td><td data-progress="phase5-type-checking.html"></td></tr>
+<tr><td><a href="phase6-exam-prep.html"><b>6 · Exam preparation</b></a></td><td>You can trace, explain and modify every part without notes</td><td>—</td><td class="c">6–10 h</td><td data-progress="phase6-exam-prep.html"></td></tr>
+</table>
+</div>
+
+<figure>
+<svg viewBox="0 0 900 250" role="img" aria-label="Dependency diagram between the phases">
+  <defs><marker id="ia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <rect class="boxm" x="10" y="95" width="120" height="60" rx="10"/><text x="70" y="121" text-anchor="middle" class="lbl">Phase 0</text><text x="70" y="140" text-anchor="middle" class="small">setup, C, TINY</text>
+  <rect class="boxa" x="180" y="30" width="140" height="60" rx="10"/><text x="250" y="56" text-anchor="middle" class="lbl">Phase 1</text><text x="250" y="75" text-anchor="middle" class="small">scan.c (DFA)</text>
+  <rect class="boxa" x="180" y="160" width="140" height="60" rx="10"/><text x="250" y="186" text-anchor="middle" class="lbl">Phase 2</text><text x="250" y="205" text-anchor="middle" class="small">cminus.l (Flex)</text>
+  <rect class="boxg" x="390" y="95" width="140" height="60" rx="10"/><text x="460" y="121" text-anchor="middle" class="lbl">Phase 3</text><text x="460" y="140" text-anchor="middle" class="small">cminus.y + AST</text>
+  <rect class="boxw" x="590" y="30" width="140" height="60" rx="10"/><text x="660" y="56" text-anchor="middle" class="lbl">Phase 4</text><text x="660" y="75" text-anchor="middle" class="small">symtab + scopes</text>
+  <rect class="boxw" x="590" y="160" width="140" height="60" rx="10"/><text x="660" y="186" text-anchor="middle" class="lbl">Phase 5</text><text x="660" y="205" text-anchor="middle" class="small">type checker</text>
+  <rect class="boxm" x="780" y="95" width="110" height="60" rx="10"/><text x="835" y="121" text-anchor="middle" class="lbl">Phase 6</text><text x="835" y="140" text-anchor="middle" class="small">exam prep</text>
+  <path class="edge" marker-end="url(#ia)" d="M130,112 L178,70"/><path class="edge" marker-end="url(#ia)" d="M250,90 L250,158"/>
+  <path class="edge" marker-end="url(#ia)" d="M320,190 L388,140"/><path class="edge" marker-end="url(#ia)" d="M530,112 L588,70"/>
+  <path class="edge" marker-end="url(#ia)" d="M660,90 L660,158"/><path class="edge" marker-end="url(#ia)" d="M730,190 L785,150"/>
+  <text x="250" y="128" text-anchor="middle" class="small">same tokens,</text><text x="250" y="142" text-anchor="middle" class="small">two techniques</text>
+  <text x="372" y="182" class="small">the parser uses</text><text x="372" y="196" class="small">the Flex scanner</text>
+  <text x="548" y="100" class="small">needs correct</text><text x="548" y="114" class="small">line numbers</text>
+</svg>
+<figcaption>Each phase stands on the previous one. The parser (Phase 3) is fed by the Flex scanner from Phase 2, not by the hand-written one. The semantic analyzer (Phases 4–5) walks the tree the parser built, so a sloppy tree or wrong line numbers in Phase 3 come back to hurt you later.</figcaption>
+</figure>
+
+<h2>Which file changes in which project</h2>
+<p>The skeleton you were given is Kenneth Louden's compiler for a different toy language called <b>TINY</b>. Your whole job is to convert it, file by file, into a C-Minus compiler. This matrix is your map.</p>
+<div class="tablewrap">
+<table>
+<tr><th>File</th><th>What it is</th><th class="c">P1 scanner</th><th class="c">P2 parser</th><th class="c">P3 semantic</th></tr>
+<tr><td><code>main.c</code></td><td>Entry point; compile-time switches decide how far the pipeline runs</td><td class="c">edit flags</td><td class="c">edit flags</td><td class="c">edit flags</td></tr>
+<tr><td><code>globals.h</code></td><td>Token type, tree node type, shared global variables</td><td class="c">edit tokens</td><td class="c">replace with <code>yacc/globals.h</code>, redesign tree</td><td class="c">maybe extend tree</td></tr>
+<tr><td><code>util.c / util.h</code></td><td><code>printToken</code>, tree-node constructors, <code>printTree</code></td><td class="c">printToken</td><td class="c">node constructors, printTree</td><td class="c">small helpers</td></tr>
+<tr><td><code>scan.c / scan.h</code></td><td>Hand-written DFA scanner</td><td class="c"><b>main work</b></td><td class="c">not compiled</td><td class="c">not compiled</td></tr>
+<tr><td><code>cminus.l</code></td><td>Flex specification (copy of <code>lex/cminus.l</code>, which is really TINY's)</td><td class="c"><b>main work</b></td><td class="c">reused</td><td class="c">reused</td></tr>
+<tr><td><code>cminus.y</code></td><td>Bison grammar (starts as a copy of <code>yacc/tiny.y</code>)</td><td class="c">—</td><td class="c"><b>main work</b></td><td class="c">line-number fixes</td></tr>
+<tr><td><code>symtab.c / symtab.h</code></td><td>Symbol table (hash table of names)</td><td class="c">—</td><td class="c">—</td><td class="c"><b>main work</b></td></tr>
+<tr><td><code>analyze.c / analyze.h</code></td><td>Tree walks: build symbol table, check types</td><td class="c">—</td><td class="c">—</td><td class="c"><b>main work</b></td></tr>
+<tr><td><code>parse.c, cgen.*, code.*</code></td><td>TINY's hand-written parser and code generator</td><td class="c" colspan="3">never used in this course</td></tr>
+</table>
+</div>
+
+<h2>The working loop you will repeat hundreds of times</h2>
+<figure>
+<svg viewBox="0 0 900 150" role="img" aria-label="Work loop: predict, change one thing, build, diff, write down">
+  <defs><marker id="ib" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <g>
+    <rect class="boxa" x="10" y="40" width="150" height="62" rx="10"/><text x="85" y="66" text-anchor="middle" class="lbl">1 · Predict</text><text x="85" y="85" text-anchor="middle" class="small">write the output by hand</text>
+    <rect class="boxm" x="192" y="40" width="150" height="62" rx="10"/><text x="267" y="66" text-anchor="middle" class="lbl">2 · Change one thing</text><text x="267" y="85" text-anchor="middle" class="small">10–20 lines at most</text>
+    <rect class="boxm" x="374" y="40" width="150" height="62" rx="10"/><text x="449" y="66" text-anchor="middle" class="lbl">3 · make</text><text x="449" y="85" text-anchor="middle" class="small">fix the first error only</text>
+    <rect class="boxg" x="556" y="40" width="150" height="62" rx="10"/><text x="631" y="66" text-anchor="middle" class="lbl">4 · diff</text><text x="631" y="85" text-anchor="middle" class="small">silence means identical</text>
+    <rect class="boxw" x="738" y="40" width="150" height="62" rx="10"/><text x="813" y="66" text-anchor="middle" class="lbl">5 · Journal</text><text x="813" y="85" text-anchor="middle" class="small">why did that work?</text>
+    <path class="edge flow" marker-end="url(#ib)" d="M160,71 L190,71"/><path class="edge flow" marker-end="url(#ib)" d="M342,71 L372,71"/>
+    <path class="edge flow" marker-end="url(#ib)" d="M524,71 L554,71"/><path class="edge flow" marker-end="url(#ib)" d="M706,71 L736,71"/>
+    <path class="edge flow" marker-end="url(#ib)" d="M813,102 C813,145 85,145 85,104"/>
+  </g>
+</svg>
+<figcaption>Step 1 and step 5 are the ones people skip and the ones that prepare you for the exam. Predicting the output before running forces you to simulate the compiler in your head; the journal turns "it works" into "I know why it works".</figcaption>
+</figure>
+
+<div class="box task"><span class="tag">Ground rules for doing this without AI</span>
+<ul>
+<li><b>Type every line yourself.</b> Where this plan shows code, it is either the professor's own slide code, the unmodified skeleton, or a toy example in a different setting. Re-derive it; do not paste it.</li>
+<li><b>Keep a journal</b> (a plain <code>journal.md</code>). After each working session write three lines: what I changed, what broke, what I now understand. Exam answers come out of this file almost word for word.</li>
+<li><b>Use git from the first minute.</b> <code>git init</code>, then commit every time a checkpoint passes. When you break something (you will), <code>git diff</code> shows you exactly what you changed.</li>
+<li><b>Never edit two files for two reasons at once.</b> One reason, one change, one build.</li>
+<li><b>The compiler's error list is your to-do list.</b> After changing the token names, dozens of errors appear. That is expected; fix the first, rebuild, repeat.</li>
+</ul>
+</div>
+
+<h2>Output must match byte for byte</h2>
+<p>The slides say twice that format mistakes cost points, and mention tabs versus spaces specifically. Grading of this kind is normally done by comparing your output file with a reference file, so "looks the same" is not enough. Learn these three commands now; you will use them in every phase.</p>
+<pre class="term">./cminus_cimpl ./test.1.txt &gt; my.1.txt     # save what your program prints
+diff my.1.txt result.1.txt                 # prints nothing at all when the files are identical
+cat -A my.1.txt | head                     # shows invisible characters: ^I is a tab, $ is end of line</pre>
+<div class="box trap"><span class="tag">Trap you will hit in the first hour</span>
+<p>The first line your program prints contains the file name exactly as you typed it on the command line. The reference files were produced with <code>./test.1.txt</code> (with the <code>./</code>), so run your program the same way or <code>diff</code> will complain about line 2 forever.</p>
+</div>
+
+<h2>Things in the official material that disagree with each other</h2>
+<p>While preparing this plan I compared every slide with the provided result files and <code>error_messages.c</code>. These points are inconsistent or left open. None of them is yours to guess: note them and ask the professor or TA early, because several affect exact output.</p>
+<div class="tablewrap">
+<table>
+<tr><th>#</th><th>Where</th><th>The disagreement</th><th>What I would do until it is answered</th></tr>
+<tr><td>1</td><td>Semantic errors</td><td><code>error_messages.c</code> and the slide-80 screenshot spell it <code>indicies should be integer</code>; <code>result_4.txt</code> spells it <code>indices should be integer</code>; slide 77 writes <code>Indices should be integer</code> and <code>Indexing can only be allowed for…</code>.</td><td>Ask. This single word decides whether a test passes. Keep the message in one <code>#define</code> so you can switch in one place.</td></tr>
+<tr><td>2</td><td>Semantic errors</td><td>Slide 77 capitalises <code>Undeclared</code>, <code>Invalid operation</code>, etc. The attached <code>error_messages.c</code> and every screenshot use lower-case <code>undeclared</code>, <code>invalid operation / assignment / condition</code> but upper-case <code>Invalid function call / return / array indexing</code>.</td><td>Follow <code>error_messages.c</code>; the slide itself says that file is the specification.</td></tr>
+<tr><td>3</td><td>Slide 86 vs slides 82, 87, 89</td><td>For <code>x + y + 5</code> (x int, y int[]) slide 86 shows <b>one</b> "invalid operation". But slide 89 says a failed operation yields the undetermined type and slide 82 says undetermined operands are errors, which would give <b>two</b> (as slide 87 shows for <code>y + y + y</code>).</td><td>Ask. Details in <a href="phase5-type-checking.html">Phase 5</a>.</td></tr>
+<tr><td>4</td><td>Slide 46</td><td>Shows <code>Variable Declaration: name = x, return type = int</code>. The result files and slides 40/42 use <code>type = int</code>.</td><td>Treat slide 46 as a typo; follow the result files.</td></tr>
+<tr><td>5</td><td>Slide 13</td><td>The legend says <code>ID, name = %s</code>; the real output is <code>ID, name= %s</code> (no space before <code>=</code>).</td><td>Follow the result files.</td></tr>
+<tr><td>6</td><td>Redefinition message</td><td>"print all matching lines (including duplicate)" does not say whether the list contains only earlier definitions or every recorded line of the symbol.</td><td>Ask. Details in <a href="phase4-symbol-table.html">Phase 4</a>.</td></tr>
+<tr><td>7</td><td>Project 3 results</td><td>The four <code>result_N.txt</code> files include the full symbol-table dump (TraceAnalyze on), while slide 100 says to print only semantic errors and slide 97 says the print functions are optional.</td><td>Ask which form is graded. Build both; a flag switches between them.</td></tr>
+</table>
+</div>
+
+<h2>Vocabulary you will meet</h2>
+<div class="tablewrap">
+<table>
+<tr><th>Word</th><th>Plain meaning</th><th>Phase</th></tr>
+<tr><td>Token</td><td>A category of word in the language: "identifier", "number", "the keyword if", "the symbol &lt;=".</td><td>1</td></tr>
+<tr><td>Lexeme</td><td>The actual characters that were matched: <code>gcd</code>, <code>42</code>.</td><td>1</td></tr>
+<tr><td>DFA</td><td>Deterministic finite automaton: a set of states and "on this character go to that state" arrows. A scanner is one.</td><td>1</td></tr>
+<tr><td>Regular expression</td><td>A compact pattern that describes a set of strings, e.g. <code>[0-9]+</code>. Flex turns these into a DFA for you.</td><td>2</td></tr>
+<tr><td>Grammar (CFG)</td><td>Rules that say how tokens may be arranged, e.g. "a while statement is <code>while ( expression ) statement</code>".</td><td>3</td></tr>
+<tr><td>Terminal / nonterminal</td><td>Terminal = a token. Nonterminal = a named group defined by rules (<code>statement</code>, <code>expression</code>).</td><td>3</td></tr>
+<tr><td>Shift / reduce</td><td>The two moves of the parser Bison generates: push the next token, or replace the top of the stack by a nonterminal.</td><td>3</td></tr>
+<tr><td>AST</td><td>Abstract syntax tree: the program as a tree, with punctuation thrown away.</td><td>3</td></tr>
+<tr><td>Scope</td><td>The region of the program where a name is visible.</td><td>4</td></tr>
+<tr><td>Symbol table</td><td>A dictionary from names to what the compiler knows about them (kind, type, where declared).</td><td>4</td></tr>
+<tr><td>Type checking</td><td>Verifying that operations get operands of types they accept.</td><td>5</td></tr>
+</table>
+</div>
+
+<h2>Extra practice files</h2>
+<p>The folder <code>Plan/practice-tests/</code> contains small input programs with the output they should produce: the examples that appear only as screenshots in the slides, typed out so you can <code>diff</code> against them, plus a few edge cases. See the <code>README.txt</code> inside for where each expected output comes from.</p>
+
+<div class="pager" id="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+<script>
+(function () {
+  const src = 'if (v == 0) return u;';
+  const tokens = [['reserved word: if', 'if'], ['(', '('], ['ID, name= v', 'v'], ['==', '=='], ['NUM, val= 0', '0'], [')', ')'], ['reserved word: return', 'return'], ['ID, name= u', 'u'], [';', ';']];
+  const stages = ['Source text', 'Scanner', 'Parser', 'Semantic · names', 'Semantic · types'];
+  function tree(mode) {
+    const t = (label, sub, cls, kids) => ({ label, sub, cls, kids });
+    const names = mode >= 3, types = mode >= 4;
+    return t('If Statement', types ? 'condition is int ✓' : null, types ? 'ok' : '', [
+      t('Op: ==', types ? 'int == int → int' : null, types ? 'ok' : '', [
+        t('Variable v', types ? 'int' : names ? 'found in scope gcd' : null, names ? 'acc' : ''),
+        t('Const 0', types ? 'int' : null, types ? 'acc' : '')]),
+      t('Return', types ? 'int matches gcd() ✓' : null, types ? 'ok' : '', [
+        t('Variable u', types ? 'int' : names ? 'found in scope gcd' : null, names ? 'acc' : '')])
+    ]);
+  }
+  const caps = [
+    '<b>Before the compiler runs</b> the program is only a long row of characters. Spaces, letters and punctuation all look alike to the machine.',
+    '<b>Phases 1 and 2 (scanner).</b> Characters are grouped into tokens. Spaces vanish. <code>==</code> becomes one token, not two. The chips show exactly what your scanner must print.',
+    '<b>Phase 3 (parser).</b> The token row is checked against the grammar and folded into a tree. Parentheses and the semicolon are gone: the tree shape itself now carries that information.',
+    '<b>Phase 4 (symbol table).</b> Every name in the tree is looked up. <code>v</code> and <code>u</code> are parameters of <code>gcd</code>, so they are found. A name that is not found produces "undeclared variable".',
+    '<b>Phase 5 (type checking).</b> Types flow from the leaves to the root. <code>int == int</code> gives <code>int</code>, an <code>int</code> is a legal condition, and returning an <code>int</code> from an <code>int</code> function is legal. No errors.'
+  ];
+  G.stepper('pipe', {
+    n: 5, captions: caps, interval: 2600,
+    render(i) {
+      document.getElementById('pipeStage').innerHTML = stages.map((s, k) => '<span class="chip ' + (k === i ? 'hot' : 'dim') + '">' + s + '</span>').join('');
+      const view = document.getElementById('pipeView');
+      if (i === 0) view.innerHTML = '<div class="tape">' + src.split('').map(c => '<span>' + G.esc(G.vis(c)) + '</span>').join('') + '</div>';
+      else if (i === 1) view.innerHTML = '<div class="chips">' + tokens.map(t => '<span class="chip">' + G.esc(t[0]) + '</span>').join('') + '</div>';
+      else view.innerHTML = '<div class="chips">' + tokens.map(t => '<span class="chip dim">' + G.esc(t[1]) + '</span>').join('') + '</div>';
+      const svg = document.getElementById('pipeTree');
+      svg.style.visibility = i >= 2 ? 'visible' : 'hidden';
+      G.drawTree(svg, tree(i >= 2 ? i : 2), { maxWidth: 460 });
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 5 · Type checking — C-Minus plan</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="side" id="side"></aside>
+<main>
+
+<div class="kicker">Phase 5 · Project 3, part 2 · about 10–14 hours</div>
+<h1>Type checking</h1>
+<p class="lead">Pass 1 answered "what does each name refer to?". Pass 2 answers "does every operation get operands it can work with?". You will compute a type for every expression node, bottom-up, and print an error wherever a rule is broken. The rules are few; the difficulty is being exact about messages, line numbers and what happens <em>after</em> an error.</p>
+
+<div class="box task"><span class="tag">You are done with this phase when</span>
+<ul>
+<li>The four official tests print exactly the error lines found in <code>result_1.txt</code> … <code>result_4.txt</code>.</li>
+<li>Every example program from slides 78–89 gives the slide's output (one of them needs a question to the TA first; see section 7).</li>
+<li>You can predict, by hand, the complete error list of a new program.</li>
+</ul></div>
+
+<h2>1 · The idea: types flow upward</h2>
+<p>Every expression has a type. A constant is an <code>int</code>. A variable has the type it was declared with. A call has its function's return type. An operator node gets its type from its operands by a rule. So the natural order is: children first, then the parent. That is a <b>post-order</b> walk, and it is why TINY's <code>typeCheck</code> passes <code>checkNode</code> as the <em>post</em> hook of <code>traverse</code>.</p>
+
+<figure id="ty1">
+  <svg id="ty1Tree" role="img" aria-label="Types being computed bottom-up"></svg>
+  <figcaption>The expression <code>u - u / v * v</code> from <code>test_1.cm</code> (slide 93). Each node shows its type once it is known.</figcaption>
+</figure>
+
+<h3>The five types</h3>
+<div class="tablewrap"><table>
+<tr><th>Type</th><th>Who has it</th></tr>
+<tr><td><code>int</code></td><td>constants; <code>int</code> variables and parameters; an element <code>a[i]</code> of an int array; calls to <code>int</code> functions; the result of a valid arithmetic or comparison operation</td></tr>
+<tr><td><code>int[]</code></td><td>an array variable or array parameter used <em>without</em> an index</td></tr>
+<tr><td><code>void</code></td><td>calls to <code>void</code> functions (and wrongly declared void variables)</td></tr>
+<tr><td><code>void[]</code></td><td>only wrongly declared <code>void a[]</code> variables</td></tr>
+<tr><td><em>undetermined</em></td><td>implicitly declared names (Phase 4) and the result of an invalid operation (slide 89). It is the compiler's way of saying "something already went wrong here".</td></tr>
+</table></div>
+<p>C-Minus has no boolean type: a comparison such as <code>a &lt; b</code> yields <code>int</code> (slide 75: "int &lt; int : int"). TINY had a separate <code>Boolean</code>; that distinction must go.</p>
+
+<h2>2 · The rules</h2>
+<p>Collected from slides 75, 76, 82 and 89, with the exact text of <code>error_messages.c</code>. In every message, <em>N</em> is the line number stored in the offending tree node.</p>
+<div class="tablewrap"><table>
+<tr><th>Construct</th><th>Legal when</th><th>Otherwise print</th><th>Type of the node</th></tr>
+<tr><td>Binary operation <code>a op b</code><br>(<code>+ - * / &lt; &lt;= &gt; &gt;= == !=</code>)</td><td>both operands are <code>int</code></td><td><code>Error: invalid operation at line N</code></td><td><code>int</code> if legal, <em>undetermined</em> if not</td></tr>
+<tr><td>Assignment <code>v = e</code></td><td>both sides have the same type, <code>int</code> or <code>int[]</code> (array sizes do not matter)</td><td><code>Error: invalid assignment at line N</code></td><td>the type of the left side if legal</td></tr>
+<tr><td>Condition of <code>if</code> / <code>while</code></td><td>the expression is <code>int</code></td><td><code>Error: invalid condition at line N</code></td><td>statements have no type</td></tr>
+<tr><td><code>return</code></td><td>the returned type equals the function's return type: an <code>int</code> expression in an <code>int</code> function, no expression in a <code>void</code> function</td><td><code>Error: Invalid return at line N</code></td><td>—</td></tr>
+<tr><td>Call <code>f(a1, …)</code></td><td>the number of arguments equals the number of parameters and each argument type equals the parameter type</td><td><code>Error: Invalid function call at line N (name : "f")</code></td><td>the function's return type</td></tr>
+<tr><td rowspan="2">Indexing <code>a[i]</code></td><td><code>a</code> is an <code>int[]</code></td><td><code>Error: Invalid array indexing at line N (name : "a"). indexing can only allowed for int[] variables</code></td><td rowspan="2"><code>int</code></td></tr>
+<tr><td><code>i</code> is <code>int</code></td><td><code>Error: Invalid array indexing at line N (name : "a"). indicies should be integer</code> (spelling: see the roadmap, item 1)</td></tr>
+</table></div>
+<p>Capital letters matter: <code>invalid</code> is lower-case in the operation, assignment and condition messages and upper-case in the return, call and indexing messages. Copy and paste the strings from <code>error_messages.c</code>.</p>
+
+<h3>Try the rules</h3>
+<figure id="rule" class="anim">
+  <div class="ctl" style="margin-top:0">
+    <select id="rk" aria-label="Construct">
+      <option value="op">a + b  (any binary operator)</option>
+      <option value="assign">a = b</option>
+      <option value="cond">if (a) …  /  while (a) …</option>
+      <option value="ret">return b;  in a function of type a</option>
+      <option value="idx">a[b]</option>
+    </select>
+    <label>a: <select id="ra" aria-label="Type of a"></select></label>
+    <label>b: <select id="rb" aria-label="Type of b"></select></label>
+  </div>
+  <div class="cap" id="rOut"></div>
+  <figcaption>Choose a construct and operand types. Results marked "not specified" are cases the slides never show; they are listed again in section 7.</figcaption>
+</figure>
+
+<h2>3 · What happens after an error</h2>
+<p>A compiler does not stop at the first error. It gives the broken node <em>some</em> type and continues, and that choice decides whether one mistake prints one message or three. The official material pins down four cases. I confirmed each against the given outputs.</p>
+<div class="tablewrap"><table>
+<tr><th>Situation</th><th>Type given to the node</th><th>Evidence</th></tr>
+<tr><td>Invalid binary operation</td><td><em>undetermined</em></td><td>Slide 89: <code>z = x + y</code> (y is int[]) prints "invalid operation" <b>and</b> "invalid assignment". Slide 88: <code>if (x + y)</code> prints "invalid operation" and "invalid condition".</td></tr>
+<tr><td>Array indexed with a non-int</td><td>still <code>int</code></td><td><code>test_4.cm</code>: <code>x[output(5)] = 3 + 5;</code> prints only the indexing error. If the element were undetermined there would be an "invalid assignment" too. I made exactly this mistake in a trial run and the official result exposed it.</td></tr>
+<tr><td>Call with wrong arguments to a <em>declared</em> function</td><td>still the declared return type</td><td><code>test_3.cm</code>: <code>return x(a, b, c);</code> in an int function prints only "Invalid function call", no "Invalid return".</td></tr>
+<tr><td>Call to an <em>undeclared</em> function</td><td><em>undetermined</em></td><td>Slide 84: <code>if (x()) {}</code> prints "Invalid function call" and "invalid condition".</td></tr>
+</table></div>
+
+<figure id="ty2">
+  <svg id="ty2Tree" role="img" aria-label="An error propagating upward"></svg>
+  <div class="outlines" id="ty2Out" style="margin-top:10px"></div>
+  <figcaption>Slide 89: <code>int x; int y[5]; int z;</code> then <code>z = x + y;</code> on line 7. One mistake, two messages, in post-order.</figcaption>
+</figure>
+
+<h2>4 · Checking a call</h2>
+<p>A call is legal when the argument list and the parameter list have the same length and matching types position by position. Think of walking two linked lists side by side.</p>
+<figure id="call" class="anim">
+  <div class="ctl" style="margin-top:0">
+    <select id="callSel" aria-label="Example call"></select>
+  </div>
+  <div class="kv">
+    <b>declared as</b><span id="callDecl"></span>
+    <b>parameters</b><span class="stackrow" id="callP"></span>
+    <b>arguments</b><span class="stackrow" id="callA"></span>
+  </div>
+  <div class="cap" id="callOut"></div>
+  <figcaption>Green pairs match; red marks the first problem. Whether one or several things are wrong, a call produces at most one "Invalid function call" message.</figcaption>
+</figure>
+<ul>
+<li>A parameter list of <code>void</code> means zero parameters; your tree represents it with a special node, which must count as "no parameters", not as one parameter of type void.</li>
+<li>An array may be passed to an array parameter: argument type <code>int[]</code> against parameter type <code>int[]</code>.</li>
+<li>Errors <em>inside</em> the arguments are printed first, because arguments are children of the call node.</li>
+<li>The built-ins are checked like any other function: <code>output()</code> and <code>input(5)</code> are invalid calls.</li>
+</ul>
+
+<h2>5 · Checking a return</h2>
+<p>A return statement must be compared with the return type of the function it is in. But a return node, deep inside nested blocks, does not know its function. So the walker has to remember "which function am I inside?" while descending. This is the reason slide 105 says the type checker needs a <b>pre</b> hook as well as a post hook: on arriving at a function declaration, note it; on leaving, forget it.</p>
+<p>Nothing in the slides asks you to detect a <em>missing</em> return in an <code>int</code> function, and no message exists for it. Do not invent one.</p>
+
+<h2>6 · Line numbers and message order</h2>
+<p>Every message prints the line stored in a node by your parser. If Phase 3's line numbers were right, nothing needs to be done here; if not, this is where it shows.</p>
+<div class="tablewrap"><table>
+<tr><th>Message</th><th>Node</th><th>Line rule (Phase 3, section 9)</th><th>Slide example</th></tr>
+<tr><td>invalid operation, invalid assignment</td><td>the operator or assign node</td><td>line where the expression <b>starts</b></td><td>86: <code>x +</code> on line 6, rest on 7–9 → line 6</td></tr>
+<tr><td>Invalid array indexing, Invalid function call, undeclared …</td><td>the variable or call node</td><td>line of the <b>identifier</b></td><td>79: call on line 12</td></tr>
+<tr><td>invalid condition</td><td>the if / while node</td><td>line where the statement <b>ends</b></td><td>88: <code>if(x +</code> line 6 … <code>{}</code> line 8 → line 8</td></tr>
+<tr><td>Invalid return</td><td>the return node</td><td>line where the statement <b>ends</b></td><td>79: line 3</td></tr>
+<tr><td>redefined, void-type variable</td><td>the declaration node</td><td>line of the <b>identifier</b></td><td>85: <code>int</code> on 3, <code>y</code> on 4 → line 4</td></tr>
+</table></div>
+<p><b>Order.</b> All pass-1 messages come first. Within pass 2, messages appear in post-order: everything inside an expression before the expression itself, everything inside a statement before the statement, earlier statements before later ones. Slide 84 shows it:</p>
+<pre class="out">Error: undeclared function "x" is called at line 3      ← pass 1
+Error: Invalid function call at line 3 (name : "x")      ← pass 2, statement on line 3
+Error: Invalid function call at line 5 (name : "x")      ← pass 2, inside the condition on line 5
+Error: invalid condition at line 5                       ← pass 2, the if itself</pre>
+
+<h2>7 · What the material does not settle</h2>
+<div class="box warn"><span class="tag">One real contradiction</span>
+<p><b>Slide 86</b> runs <code>x + y + 5;</code> with <code>x</code> an int and <code>y</code> an int[], spread over lines 6–9, and its screenshot shows <b>one</b> line: <code>Error: invalid operation at line 6</code>. I enlarged the screenshot; the next thing visible is the shell prompt, so nothing is cut off.</p>
+<p>But <code>x + y + 5</code> is <code>(x + y) + 5</code>. By slide 89, <code>x + y</code> is invalid and yields <em>undetermined</em>. By slide 82, an undetermined operand makes an operation invalid (<code>x + y</code> with undeclared <code>x</code> prints "invalid operation"). So the outer <code>+ 5</code> should print a <b>second</b> message, exactly as slide 87 shows two messages for <code>y + y + y</code>.</p>
+<p>A checker that follows slides 82, 87, 88 and 89 prints two lines for slide 86's program; I have not found a single simple rule that reproduces all five slides at once. Possible explanations: slide 86's screenshot comes from an earlier version of the reference; or the reference treats "result of a failed operation" differently from "undeclared name". <b>Ask the TA which is intended</b>, and quote the slide numbers. Until then, implement the rule the slides state in words (82 and 89) and keep the decision in one place in your code.</p>
+</div>
+<div class="box warn"><span class="tag">Cases no slide shows</span>
+<ul>
+<li>The type of an invalid <em>assignment</em> when it is used inside a bigger expression, e.g. <code>a = (b = arr) + 1</code>.</li>
+<li><code>return f();</code> inside a <code>void</code> function where <code>f</code> is also <code>void</code>.</li>
+<li>Calling something that is a variable (<code>int x; x(1);</code>) or using a function name as a variable (<code>gcd + 1</code>). A sensible reading: the first is an invalid function call, the second an invalid operation.</li>
+<li>Indexing a non-array with a non-int index: which of the two indexing messages is printed.</li>
+<li>Whether the void-variable message belongs to pass 1 or pass 2. It changes only the order relative to other messages. Reporting it where the symbol is inserted (pass 1) is the common choice.</li>
+</ul>
+<p>For each, decide, write the decision and your reason in the journal, and add it to the list for the TA. Being able to say "the specification is silent here, I chose X because Y" is a strong exam answer.</p></div>
+
+<h2>8 · The model in the skeleton</h2>
+<p>TINY's <code>checkNode</code> already has the right shape for an operator. This is the unmodified skeleton:</p>
+<pre class="c">case OpK:
+  if ((t-&gt;child[0]-&gt;type != Integer) ||
+      (t-&gt;child[1]-&gt;type != Integer))
+    typeError(t,"Op applied to non-integer");
+  if ((t-&gt;attr.op == EQ) || (t-&gt;attr.op == LT))
+    t-&gt;type = Boolean;
+  else
+    t-&gt;type = Integer;
+  break;</pre>
+<p>Read what it does: look at the types already stored in the two children, complain if they are wrong, then store this node's own type so that <em>its</em> parent can use it. Every case you write follows this pattern. Three things change for C-Minus: there is no Boolean; a failed operation must store <em>undetermined</em> rather than a normal type; and the message format is the one from <code>error_messages.c</code>, so <code>typeError</code>'s fixed "Type error at line…" prefix has to go.</p>
+
+<h2>9 · Tasks, in order</h2>
+<div class="box task"><span class="tag">Tasks</span>
+<ul class="check">
+<li><b>Leaves.</b> In the post hook give constants the type <code>int</code> and variable uses the type of their symbol (found in Phase 4). Add a temporary debug print of every expression node's type and check it on <code>test_1.cm</code>.</li>
+<li><b>Operations.</b> Implement the binary-operation rule. Test: slide 78 left (<code>x + y</code> with an array) and slide 87.</li>
+<li><b>Assignment.</b> Test: slide 89, plus a legal <code>int[]</code>-to-<code>int[]</code> assignment between two array parameters, plus <code>int</code> = <code>int[]</code>.</li>
+<li><b>Conditions.</b> Test: slide 88, and a <code>while</code> whose condition is an array name.</li>
+<li><b>Indexing.</b> Both messages. Test: <code>test_4.cm</code> (exactly one error line) and indexing a plain <code>int</code>.</li>
+<li><b>Calls.</b> Count and types. Test: <code>test_3.cm</code>, the six cases of the figure in section 4, and slide 84.</li>
+<li><b>Returns.</b> Track the current function in the pre hook. Test: slide 79 right, <code>return;</code> in an int function, <code>return 1;</code> in a void function.</li>
+<li><b>Undetermined everywhere.</b> Run slides 81, 82 and 83 and check the counts of messages.</li>
+<li><b>Remove debug output</b>, set <code>TraceAnalyze</code> to FALSE, and run the whole practice set (section 10) with <code>diff</code>.</li>
+<li><b>Memory check.</b> The container has valgrind: <code>valgrind ./cminus_semantic test_3.cm</code> must report no invalid reads. A program that "works" while reading freed or uninitialised memory can fail on the grader's machine.</li>
+<li>Commit, tag <code>p3-done</code>.</li>
+</ul></div>
+
+<h2>10 · The slide examples as a test suite</h2>
+<p>These are the programs that appear only as screenshots in the slides. They are typed out for you in <code>Plan/practice-tests/semantic/</code>, each with the output shown on its slide. The header line is omitted here.</p>
+<div class="tablewrap"><table>
+<tr><th>Slide</th><th>Program (line numbers matter)</th><th>Output on the slide</th></tr>
+<tr><td>78 L</td><td><pre class="c">int main (void)
+{
+    int x;
+    int y[3];
+
+    x + y;
+
+    return 0;
+}</pre></td><td><pre>Error: invalid operation at line 6</pre></td></tr>
+<tr><td>78 R</td><td><pre class="c">int main (void)
+{
+    void x;
+    return 0;
+}</pre></td><td><pre>Error: The void-type variable is declared at line 3 (name : "x")</pre></td></tr>
+<tr><td>79 R</td><td><pre class="c">int main (void)
+{
+    return x;
+}</pre></td><td><pre>Error: undeclared variable "x" is used at line 3
+Error: Invalid return at line 3</pre></td></tr>
+<tr><td>82</td><td><pre class="c">int main (void)
+{
+    int y;
+    x;
+    x + y;
+}</pre></td><td><pre>Error: undeclared variable "x" is used at line 4
+Error: invalid operation at line 5</pre></td></tr>
+<tr><td>83</td><td><pre class="c">int main (void)
+{
+    int y;
+    x + y;
+    x + y;
+
+    return 0;
+}</pre></td><td><pre>Error: undeclared variable "x" is used at line 4
+Error: invalid operation at line 4
+Error: invalid operation at line 5</pre></td></tr>
+<tr><td>84</td><td><pre class="c">int main (void)
+{
+    x(1, 2);
+
+    if(x()){}
+
+    return 0;
+}</pre></td><td><pre>Error: undeclared function "x" is called at line 3
+Error: Invalid function call at line 3 (name : "x")
+Error: Invalid function call at line 5 (name : "x")
+Error: invalid condition at line 5</pre></td></tr>
+<tr><td>87</td><td><pre class="c">int main (void)
+{
+    int x;
+    int y[5];
+
+    y
+        + y
+        + y;
+
+    return 0;
+}</pre></td><td><pre>Error: invalid operation at line 6
+Error: invalid operation at line 6</pre></td></tr>
+<tr><td>88</td><td><pre class="c">int main (void)
+{
+    int x;
+    int y[5];
+
+    if(x +
+        y)
+    {}
+
+    return 0;
+}</pre></td><td><pre>Error: invalid operation at line 6
+Error: invalid condition at line 8</pre></td></tr>
+<tr><td>89</td><td><pre class="c">int main (void)
+{
+    int x;
+    int y[5];
+    int z;
+
+    z = x + y;
+
+    return 0;
+}</pre></td><td><pre>Error: invalid operation at line 7
+Error: invalid assignment at line 7</pre></td></tr>
+</table></div>
+<p>Slides 81 and 85 are in Phase 4; slide 86 is the disputed one of section 7; slides 79 L and 80 are <code>test_3.cm</code> and <code>test_4.cm</code>.</p>
+
+<h2>11 · Traps</h2>
+<div class="box trap"><span class="tag">Where this phase bites</span>
+<ul>
+<li><b>Dereferencing a missing child.</b> <code>return;</code> has no expression; an empty statement may have left no node. <code>t-&gt;child[0]-&gt;type</code> on a NULL child is a segmentation fault. Check before you look.</li>
+<li><b>Giving an indexed variable the array's type.</b> <code>a[i]</code> is an <code>int</code>; <code>a</code> alone is an <code>int[]</code>. The same node kind, two different types depending on whether the index child exists.</li>
+<li><b>Checking the declaration's size child as an index.</b> In <code>int a[5];</code> the 5 is not an index expression of a use.</li>
+<li><b>Running the check in the pre hook.</b> The children have no types yet; everything looks wrong (or, worse, looks right because of leftover default values).</li>
+<li><b>A default type that hides bugs.</b> If new nodes start as <code>int</code>, a node you forgot to handle silently passes every check. Starting nodes as <em>undetermined</em>, or as <code>void</code>, makes omissions visible.</li>
+<li><b>Counting the "Void Parameter" node as a parameter.</b> Then <code>input()</code> is reported as an invalid call.</li>
+<li><b>Printing through <code>typeError</code>.</b> Its "Type error at line %d:" prefix is not in the specification.</li>
+<li><b>Stopping after pass 1 errors.</b> Slide 79 shows an undeclared-variable error (pass 1) followed by an invalid-return error (pass 2) in the same run, so type checking runs even when pass 1 reported errors.</li>
+</ul></div>
+
+<h2>12 · Self-test</h2>
+<details><summary>Predict the full output: <code>int a[3]; int f(int n) { return n; }</code> then inside <code>int main(void)</code>: line 5 <code>a = f(a);</code>, line 6 <code>return f(1, 2) + a[0];</code></summary>
+<p>Line 5: the argument <code>a</code> is <code>int[]</code>, the parameter is <code>int</code> → <code>Invalid function call at line 5 (name : "f")</code>. The call still has type int (declared function), and the left side is <code>int[]</code> → <code>invalid assignment at line 5</code>. Line 6: two arguments for one parameter → <code>Invalid function call at line 6 (name : "f")</code>; its type is still int, <code>a[0]</code> is int, so the addition is fine and the return is fine. Three messages, in that order.</p></details>
+<details><summary>Why is <code>if (a &lt; b)</code> legal although C-Minus has no boolean type?</summary>
+<p>Because a comparison of two ints is defined to produce an <code>int</code>, and the condition rule asks for an <code>int</code>.</p></details>
+<details><summary><code>void f(void) { }</code> and then <code>x = f();</code> with <code>int x</code>. Which message?</summary>
+<p><code>invalid assignment</code>: the call is a perfectly valid call, its type is <code>void</code>, and <code>int</code> = <code>void</code> breaks the assignment rule. No "Invalid function call".</p></details>
+<details><summary>Why does type checking need a post-order walk while scope building mostly uses the pre hook?</summary>
+<p>A declaration must be in the table <em>before</em> the code below it is examined (information flows downward and forward: pre-order). A type is computed <em>from</em> the types of the parts (information flows upward: post-order).</p></details>
+<details><summary>What would print for <code>output(input);</code> under the readings suggested in section 7?</summary>
+<p>Pass 1: <code>input</code> is found (it is a function), so no undeclared error. Pass 2: <code>input</code> used as a variable is not an <code>int</code>, while <code>output</code> expects an <code>int</code> → <code>Invalid function call at line N (name : "output")</code>. This is one of the unspecified corners; the point of the question is that you can argue it.</p></details>
+<details><summary>Explain in two sentences why "undetermined" exists.</summary>
+<p>After an error the compiler must still assign the broken node a type in order to continue. A dedicated "unknown" type lets later checks recognise damaged input, so that the rules for what is reported afterwards are explicit instead of accidental.</p></details>
+
+<div class="box exam"><span class="tag">Exam angle</span>
+<p>The most likely question in the whole course: a 10–15 line C-Minus program with several mistakes, "write the exact output of your compiler". Train with the practice files: cover the expected output, write yours by hand including line numbers and capital letters, then compare. Second most likely: "add a rule" (for example, allow <code>int[] + int</code>, or add a <code>bool</code> type for conditions) and say which cases of your checker change.</p></div>
+
+<h2>13 · Phase checklist</h2>
+<ul class="check">
+<li>Official tests 1–4 print exactly the official error lines.</li>
+<li>All nine slide programs of section 10 match.</li>
+<li>Slide 86 question sent to the TA; decision recorded.</li>
+<li>Every message string is copied from <code>error_messages.c</code>.</li>
+<li>No crash on <code>return;</code>, empty statements, empty argument lists, empty blocks.</li>
+<li>valgrind reports no invalid reads on the official tests.</li>
+<li>I can explain each row of the table in section 3.</li>
+<li>Committed and tagged.</li>
+</ul>
+
+<div class="pager" id="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+<script>
+(function () {
+  const t = (label, kids, cls, sub) => ({ label, kids, cls, sub });
+
+  /* ---------- good expression ---------- */
+  const L = ['Variable u', 'Variable u', 'Variable v', 'Op /', 'Variable v', 'Op *', 'Op -'];
+  const cap1 = [
+    'Post-order means the deepest, left-most nodes finish first. A variable takes its type from the symbol table: <code>u</code> is an int parameter of gcd.',
+    'The second <code>u</code>, the left operand of the division.',
+    '<code>v</code>, the right operand of the division.',
+    'Both children of <code>/</code> are int, so the operation is legal and its own type is int.',
+    'The right operand of the multiplication.',
+    '<code>int * int</code>: int.',
+    '<code>int - int</code>: int. The whole expression has a type and no rule was broken.'
+  ];
+  G.stepper('ty1', {
+    n: 7, captions: cap1, interval: 2000,
+    render(i) {
+      const n = (k, kids) => t(L[k], kids, k === i ? 'hot' : k < i ? 'ok' : '', k <= i ? 'int' : null);
+      G.drawTree('ty1Tree', n(6, [n(0), n(5, [n(3, [n(1), n(2)]), n(4)])]), { maxWidth: 440 });
+    }
+  });
+
+  /* ---------- error cascade ---------- */
+  const E = [
+    { lab: 'Variable z', ty: 'int' }, { lab: 'Variable x', ty: 'int' }, { lab: 'Variable y', ty: 'int[]' },
+    { lab: 'Op +', ty: 'undetermined', bad: 'Error: invalid operation at line 7' },
+    { lab: 'Assign', ty: '', bad: 'Error: invalid assignment at line 7' }
+  ];
+  const cap2 = [
+    'The target <code>z</code> is an int variable.',
+    '<code>x</code> is an int.',
+    '<code>y</code> is used without an index, so its type is the array type <code>int[]</code>.',
+    '<code>int + int[]</code> breaks the operation rule. A message is printed, and the node is marked <em>undetermined</em>.',
+    'Now the assignment compares <code>int</code> with <em>undetermined</em>. They differ, so a second message is printed. The first error has cascaded.'
+  ];
+  G.stepper('ty2', {
+    n: 5, captions: cap2, interval: 2600,
+    render(i) {
+      const n = (k, kids) => t(E[k].lab, kids, k === i ? (E[k].bad ? 'bad' : 'hot') : k < i ? (E[k].bad ? 'bad' : 'ok') : '', k <= i && E[k].ty ? E[k].ty : null);
+      G.drawTree('ty2Tree', n(4, [n(0), n(3, [n(1), n(2)])]), { maxWidth: 420 });
+      document.getElementById('ty2Out').innerHTML = E.slice(0, i + 1).filter(e => e.bad).map(e => G.esc(e.bad)).join('\n') || '(no output yet)';
+    }
+  });
+
+  /* ---------- rule explorer ---------- */
+  const TYPES = ['int', 'int[]', 'void', 'undetermined'];
+  const $ = id => document.getElementById(id);
+  function fill(sel, opts) { sel.innerHTML = opts.map(o => '<option>' + o + '</option>').join(''); }
+  function setup() {
+    const k = $('rk').value;
+    if (k === 'ret') { fill($('ra'), ['int', 'void']); fill($('rb'), ['int', 'int[]', 'void', 'undetermined', '(no expression)']); }
+    else if (k === 'cond') { fill($('ra'), TYPES); fill($('rb'), ['(not used)']); }
+    else { fill($('ra'), TYPES); fill($('rb'), TYPES); }
+    verdict();
+  }
+  function verdict() {
+    const k = $('rk').value, a = $('ra').value, b = $('rb').value;
+    const ok = (ty) => '<b style="color:var(--ok)">Legal.</b> ' + (ty ? 'The node gets type <code>' + ty + '</code>.' : 'No message.');
+    const err = (msg, ty) => '<b style="color:var(--bad)">Error.</b> <code>' + G.esc(msg) + '</code>' + (ty ? '<br>The node gets type ' + ty + '.' : '');
+    let out;
+    if (k === 'op') out = (a === 'int' && b === 'int') ? ok('int') : err('Error: invalid operation at line N', '<em>undetermined</em>, so anything built on it fails too (but see section 7 about slide 86)');
+    else if (k === 'assign') out = (a === b && (a === 'int' || a === 'int[]')) ? ok(a) : err('Error: invalid assignment at line N', 'not specified by the slides');
+    else if (k === 'cond') out = a === 'int' ? ok('') : err('Error: invalid condition at line N (the line where the statement ends)');
+    else if (k === 'ret') {
+      if (a === 'int' && b === 'int') out = ok('');
+      else if (a === 'void' && b === '(no expression)') out = ok('');
+      else if (a === 'void' && b === 'void') out = '<b style="color:var(--warn)">Not specified.</b> Returning the result of a void call from a void function is never shown in the slides. Decide and document.';
+      else out = err('Error: Invalid return at line N');
+    } else {
+      if (a !== 'int[]') out = err('Error: Invalid array indexing at line N (name : "a"). indexing can only allowed for int[] variables', b !== 'int' ? 'not specified; and which message wins when the index is wrong as well is not specified either' : 'not specified by the slides');
+      else if (b !== 'int') out = err('Error: Invalid array indexing at line N (name : "a"). indicies should be integer', '<code>int</code> all the same: test_4.cm proves that no further error follows');
+      else out = ok('int');
+    }
+    $('rOut').innerHTML = out;
+  }
+  $('rk').onchange = setup; $('ra').onchange = verdict; $('rb').onchange = verdict;
+  setup();
+
+  /* ---------- call checker ---------- */
+  const CALLS = [
+    { call: 'gcd(x, y)', decl: 'int gcd(int u, int v)', p: ['int u', 'int v'], a: ['x : int', 'y : int'], ok: true, why: 'Two parameters, two arguments, types match pairwise. The call has type <code>int</code>.' },
+    { call: 'x(a, b, c)   (test_3.cm)', decl: 'int x(int y)', p: ['int y'], a: ['a : int', 'b : int', 'c : int'], bad: 1, msg: 'Error: Invalid function call at line 12 (name : "x")', why: 'The first pair matches, then the parameters run out while arguments remain. The call node still gets the declared type <code>int</code>.' },
+    { call: 'output()', decl: 'void output(int value)', p: ['int value'], a: [], bad: 0, msg: 'Error: Invalid function call at line N (name : "output")', why: 'A parameter is left without an argument.' },
+    { call: 'input(5)', decl: 'int input(void)', p: [], a: ['5 : int'], bad: 0, msg: 'Error: Invalid function call at line N (name : "input")', why: '<code>void</code> in a parameter list means no parameters at all, so one argument is one too many.' },
+    { call: 'output(arr)', decl: 'void output(int value)', p: ['int value'], a: ['arr : int[]'], bad: 0, msg: 'Error: Invalid function call at line N (name : "output")', why: 'Same count, but <code>int[]</code> is not <code>int</code>.' },
+    { call: 'sum(arr, n)', decl: 'int sum(int a[], int n)', p: ['int[] a', 'int n'], a: ['arr : int[]', 'n : int'], ok: true, why: 'An array argument for an array parameter is fine.' },
+    { call: 'x(1, 2)   (slide 84, x never declared)', decl: '(implicit) undetermined x(undetermined)', p: ['undetermined'], a: ['1 : int', '2 : int'], bad: 0, msg: 'Error: Invalid function call at line 3 (name : "x")', why: 'Pass 1 already printed "undeclared function". The implicit declaration has undetermined parameters, so no call to it can match: slide 84 shows the error for <code>x(1, 2)</code> and for <code>x()</code> alike. The call\'s type is <em>undetermined</em>.' }
+  ];
+  $('callSel').innerHTML = CALLS.map((c, i) => '<option value="' + i + '">' + G.esc(c.call) + '</option>').join('');
+  function showCall() {
+    const c = CALLS[$('callSel').value];
+    const cls = k => c.ok ? 'new' : (k < c.bad ? 'new' : k === c.bad ? 'hot' : '');
+    $('callDecl').textContent = c.decl;
+    $('callP').innerHTML = c.p.length ? c.p.map((x, k) => '<span class="cell ' + cls(k) + '">' + G.esc(x) + '</span>').join('') : '<span class="cell">(none)</span>';
+    $('callA').innerHTML = c.a.length ? c.a.map((x, k) => '<span class="cell ' + cls(k) + '">' + G.esc(x) + '</span>').join('') : '<span class="cell">(none)</span>';
+    $('callOut').innerHTML = (c.ok ? '<b style="color:var(--ok)">Legal.</b> ' : '<b style="color:var(--bad)">Error.</b> <code>' + G.esc(c.msg) + '</code><br>') + c.why;
+  }
+  $('callSel').onchange = showCall; showCall();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+void main(void)
+{
+    a - b - c;
+    a + b * c;
+    (a + b) * c;
+    a = b = 3;
+    f(g(1), x[i + 1]);
+    a < b + 1;
+}

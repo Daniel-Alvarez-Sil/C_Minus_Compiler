@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 3 · Parser with Bison — C-Minus plan</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="side" id="side"></aside>
+<main>
+
+<div class="kicker">Phase 3 · Project 2 · about 14–20 hours</div>
+<h1>The parser: from tokens to a syntax tree</h1>
+<p class="lead">The scanner told you <em>which words</em> are in the program. The parser decides whether they form legal sentences and records the sentence structure as a tree. You will write the C-Minus grammar in Bison's notation, attach a small piece of C to every rule to build tree nodes, and print the tree in a fixed format. The program is <code>cminus_parser</code>.</p>
+
+<div class="box task"><span class="tag">You are done with this phase when</span>
+<ul>
+<li><code>cminus_parser</code> reproduces <code>result.1.txt</code> and <code>result.2.txt</code> exactly.</li>
+<li>Bison reports <b>zero</b> conflicts (the slides announce a penalty per conflict).</li>
+<li>Every node carries the right line number (invisible now, essential in Phases 4–5).</li>
+<li>You can simulate a shift-reduce parse by hand on a short input.</li>
+</ul></div>
+
+<h2>1 · Grammars in ten minutes</h2>
+<p>A <b>context-free grammar</b> is a set of rewriting rules called <b>productions</b>. Each says "this kind of phrase can be made of these parts".</p>
+<pre>iteration-stmt  →  while ( expression ) statement</pre>
+<ul>
+<li><b>Terminals</b> are tokens, the things the scanner delivers: <code>while</code>, <code>(</code>, <code>ID</code>, <code>NUM</code>. They cannot be rewritten further.</li>
+<li><b>Nonterminals</b> are names of phrase kinds: <code>statement</code>, <code>expression</code>. Each has one or more productions.</li>
+<li>A rule may mention itself (<b>recursion</b>). That is how a finite set of rules describes programs of any length.</li>
+<li>The <b>start symbol</b> (<code>program</code>) is what a whole input must be.</li>
+</ul>
+<p>Parsing means finding how the start symbol can be rewritten, step by step, into exactly the token sequence in the file. The record of that rewriting is the <b>parse tree</b>. The compiler keeps a slimmer version, the <b>abstract syntax tree</b> (AST), which drops everything that was only needed to guide the parse.</p>
+
+<figure>
+  <div class="grid2">
+    <div><h4 style="margin-top:0;text-align:center">Parse tree (every grammar step)</h4><svg id="ptree" role="img" aria-label="Parse tree of x = 3 + 5"></svg></div>
+    <div><h4 style="margin-top:0;text-align:center">AST (what you build and print)</h4><svg id="atree" role="img" aria-label="Abstract syntax tree of x = 3 + 5"></svg>
+    <pre class="out">Assign:
+  Variable: name = x
+  Op: +
+    Const: 3
+    Const: 5</pre></div>
+  </div>
+  <figcaption>The expression <code>x = 3 + 5</code>. The parse tree has a node for every production used, including long chains like <em>term → factor → NUM</em> that exist only to encode precedence. The AST keeps five nodes: the ones that mean something.</figcaption>
+</figure>
+
+<h2>2 · The C-Minus grammar</h2>
+<p>These are the 29 rules of slide 36, regrouped. <b>Bold</b> words and symbols are tokens. "empty" means the rule may produce nothing. Read them aloud once; you will type every one.</p>
+<h3>Declarations</h3>
+<pre> 1  program            → declaration-list
+ 2  declaration-list   → declaration-list declaration | declaration
+ 3  declaration        → var-declaration | fun-declaration
+ 4  var-declaration    → type-specifier <b>ID ;</b> | type-specifier <b>ID [ NUM ] ;</b>
+ 5  type-specifier     → <b>int</b> | <b>void</b>
+ 6  fun-declaration    → type-specifier <b>ID (</b> params <b>)</b> compound-stmt
+ 7  params             → param-list | <b>void</b>
+ 8  param-list         → param-list <b>,</b> param | param
+ 9  param              → type-specifier <b>ID</b> | type-specifier <b>ID [ ]</b></pre>
+<h3>Statements</h3>
+<pre>10  compound-stmt      → <b>{</b> local-declarations statement-list <b>}</b>
+11  local-declarations → local-declarations var-declaration | empty
+12  statement-list     → statement-list statement | empty
+13  statement          → expression-stmt | compound-stmt | selection-stmt
+                       | iteration-stmt | return-stmt
+14  expression-stmt    → expression <b>;</b> | <b>;</b>
+15  selection-stmt     → <b>if (</b> expression <b>)</b> statement
+                       | <b>if (</b> expression <b>)</b> statement <b>else</b> statement
+16  iteration-stmt     → <b>while (</b> expression <b>)</b> statement
+17  return-stmt        → <b>return ;</b> | <b>return</b> expression <b>;</b></pre>
+<h3>Expressions</h3>
+<pre>18  expression         → var <b>=</b> expression | simple-expression
+19  var                → <b>ID</b> | <b>ID [</b> expression <b>]</b>
+20  simple-expression  → additive-expression relop additive-expression
+                       | additive-expression
+21  relop              → <b>&lt;=</b> | <b>&lt;</b> | <b>&gt;</b> | <b>&gt;=</b> | <b>==</b> | <b>!=</b>
+22  additive-expression→ additive-expression addop term | term
+23  addop              → <b>+</b> | <b>-</b>
+24  term               → term mulop factor | factor
+25  mulop              → <b>*</b> | <b>/</b>
+26  factor             → <b>(</b> expression <b>)</b> | var | call | <b>NUM</b>
+27  call               → <b>ID (</b> args <b>)</b>
+28  args               → arg-list | empty
+29  arg-list           → arg-list <b>,</b> expression | expression</pre>
+
+<h3>What the grammar tells you about the language</h3>
+<ul>
+<li>A program is a non-empty list of declarations; statements exist only inside functions.</li>
+<li>Inside a block all variable declarations come first, then all statements (rule 10).</li>
+<li>There is no unary minus, no <code>for</code>, no strings.</li>
+<li>Comparisons do not chain: rule 20 has no recursion, so <code>a &lt; b &lt; c</code> is a syntax error.</li>
+<li>Assignment is an expression and nests to the right: <code>a = b = 3</code> means <code>a = (b = 3)</code> (rule 18 recurses on the right).</li>
+</ul>
+
+<h2>3 · How the grammar encodes precedence and associativity</h2>
+<p>Nothing in the grammar says "multiplication binds tighter than addition". The <em>shape</em> says it. Expressions are layered, and a lower layer can only appear <em>inside</em> a higher one:</p>
+<figure>
+<svg viewBox="0 0 900 120" role="img" aria-label="Layers of the expression grammar">
+  <defs><marker id="ya" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <rect class="boxm" x="10" y="30" width="150" height="56" rx="9"/><text x="85" y="54" text-anchor="middle" class="lbl">expression</text><text x="85" y="72" text-anchor="middle" class="small">=   (loosest)</text>
+  <rect class="boxm" x="195" y="30" width="170" height="56" rx="9"/><text x="280" y="54" text-anchor="middle" class="lbl">simple-expression</text><text x="280" y="72" text-anchor="middle" class="small">&lt; &lt;= &gt; &gt;= == !=</text>
+  <rect class="boxm" x="400" y="30" width="180" height="56" rx="9"/><text x="490" y="54" text-anchor="middle" class="lbl">additive-expression</text><text x="490" y="72" text-anchor="middle" class="small">+  -</text>
+  <rect class="boxm" x="615" y="30" width="110" height="56" rx="9"/><text x="670" y="54" text-anchor="middle" class="lbl">term</text><text x="670" y="72" text-anchor="middle" class="small">*  /</text>
+  <rect class="boxa" x="760" y="30" width="130" height="56" rx="9"/><text x="825" y="54" text-anchor="middle" class="lbl">factor</text><text x="825" y="72" text-anchor="middle" class="small">( ) var call NUM</text>
+  <path class="edge" marker-end="url(#ya)" d="M160,58 L193,58"/><path class="edge" marker-end="url(#ya)" d="M365,58 L398,58"/>
+  <path class="edge" marker-end="url(#ya)" d="M580,58 L613,58"/><path class="edge" marker-end="url(#ya)" d="M725,58 L758,58"/>
+  <text x="450" y="110" text-anchor="middle" class="small">further right = deeper in the tree = evaluated first = "binds tighter"</text>
+</svg>
+</figure>
+<p><b>Associativity</b> comes from which side the recursion is on. <code>additive-expression → additive-expression addop term</code> recurses on the <em>left</em>, so <code>a - b - c</code> groups as <code>(a - b) - c</code>. That is the difference between 0 and 4 for <code>5 - 3 - 2</code>.</p>
+<figure>
+  <svg id="prec" role="img" aria-label="AST of u - u / v * v"></svg>
+  <figcaption>The AST of <code>u - u / v * v</code> from the official test. <code>/</code> and <code>*</code> live in the <em>term</em> layer, so they sit below the <code>-</code>. Among themselves they group left to right: <code>(u / v) * v</code>. Compare with lines 19–24 of <code>result.1.txt</code>.</figcaption>
+</figure>
+
+<h2>4 · How the generated parser works: shift and reduce</h2>
+<p>Bison produces an <b>LALR(1)</b> parser. Forget the name for now; the mechanism is a stack and two moves.</p>
+<ul>
+<li><b>Shift</b>: take the next token from the scanner and push it on the stack.</li>
+<li><b>Reduce</b>: the top of the stack matches the right-hand side of a production. Pop those symbols, push the left-hand side instead. <em>This is the moment your C code for that rule runs.</em></li>
+</ul>
+<p>The parser decides between them by looking at the stack and at <b>one</b> token of lookahead (the "1" in LALR(1)). The decision table is what Bison computes from your grammar. The animation uses a five-rule toy grammar so that the whole parse fits on screen; C-Minus works identically, with more rules.</p>
+<pre>(1) E → E + T     (2) E → T     (3) T → T * F     (4) T → F     (5) F → NUM</pre>
+<figure id="sr">
+  <div class="kv">
+    <b>stack</b><span class="stackrow" id="srStack"></span>
+    <b>remaining input</b><span class="stackrow" id="srIn"></span>
+    <b>action</b><span id="srAct" style="font-weight:700"></span>
+  </div>
+  <div style="font:12px var(--mono);color:var(--muted)">value on top of the stack (the tree built so far for that symbol)</div>
+  <div style="min-height:190px"><svg id="srTree" role="img" aria-label="Tree for the value on top of the stack"></svg></div>
+  <figcaption>Input: <code>1 + 2 * 3</code>. Every stack entry carries a <b>value</b>; in your compiler the value is a pointer to a tree node. Watch step 9: the parser has <code>E + T</code> on the stack and could reduce, but the lookahead is <code>*</code>, so it shifts instead. That single decision is "multiplication before addition".</figcaption>
+</figure>
+<div class="box tip"><span class="tag">The three sentences to remember</span>
+<ul>
+<li>The tree is built <b>bottom-up</b>: leaves first, root last. The action of <code>program</code> runs at the very end.</li>
+<li>When a rule's action runs, all its parts are <b>already finished subtrees</b>, available as <code>$1</code>, <code>$2</code>, …</li>
+<li>A <b>conflict</b> means that for some stack and lookahead the table has two possible moves. Bison picks one silently; you must make the grammar unambiguous instead.</li>
+</ul></div>
+
+<h2>5 · The Bison file and how it plugs into the skeleton</h2>
+<p>A <code>.y</code> file has the same three-section layout as a <code>.l</code> file. Open <code>yacc/tiny.y</code> beside this table.</p>
+<div class="tablewrap"><table>
+<tr><th>In tiny.y</th><th>Meaning</th></tr>
+<tr><td><code>#define YYPARSER</code></td><td>A marker so that <code>globals.h</code> does not include <code>y.tab.h</code> into the parser itself.</td></tr>
+<tr><td><code>#define YYSTYPE TreeNode *</code></td><td>The type of every value on the parser's stack, i.e. the type of <code>$$</code>, <code>$1</code>, <code>$2</code>… All of them are tree-node pointers.</td></tr>
+<tr><td><code>static TreeNode * savedTree;</code></td><td>Where the finished tree is parked so that <code>parse()</code> can return it.</td></tr>
+<tr><td><code>%token IF THEN ELSE …</code></td><td>Declares the terminals. Bison assigns each a number and, with <code>-d</code>, writes them to <code>y.tab.h</code>.</td></tr>
+<tr><td><code>name : parts { C code } | parts { C code } ;</code></td><td>A production with alternatives. An empty alternative is written as nothing at all.</td></tr>
+<tr><td><code>$$</code>, <code>$1</code>, <code>$3</code></td><td><code>$$</code> is the value of the left-hand side (you assign it). <code>$n</code> is the value of the n-th symbol on the right. Tokens count too: in <code>exp : exp PLUS term</code> the term is <code>$3</code>.</td></tr>
+<tr><td><code>static int yylex(void) { return getToken(); }</code></td><td>The parser asks for tokens by calling <code>yylex</code>. This wrapper forwards to your Flex scanner's <code>getToken</code>.</td></tr>
+<tr><td><code>yyerror</code></td><td>Called by the parser on a syntax error. Prints the line and the offending token.</td></tr>
+<tr><td><code>parse()</code></td><td>What <code>main.c</code> calls: runs <code>yyparse()</code>, returns <code>savedTree</code>.</td></tr>
+</table></div>
+
+<figure>
+<svg viewBox="0 0 900 250" role="img" aria-label="How generated files connect in Project 2">
+  <defs><marker id="yb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+  <rect class="boxw" x="20" y="24" width="130" height="50" rx="9"/><text x="85" y="54" text-anchor="middle" class="lbl mono" font-weight="700">cminus.y</text>
+  <rect class="boxm" x="205" y="27" width="130" height="44" rx="22"/><text x="270" y="54" text-anchor="middle" class="lbl">yacc -d -v</text>
+  <rect class="boxa" x="400" y="10" width="120" height="38" rx="8"/><text x="460" y="34" text-anchor="middle" class="lbl mono">y.tab.c</text>
+  <rect class="boxa" x="400" y="58" width="120" height="38" rx="8"/><text x="460" y="82" text-anchor="middle" class="lbl mono">y.tab.h</text>
+  <rect class="boxa" x="400" y="106" width="120" height="38" rx="8"/><text x="460" y="130" text-anchor="middle" class="lbl mono">y.output</text>
+  <text x="535" y="34" class="small">the parser: yyparse()</text>
+  <text x="535" y="82" class="small">token numbers: #define IF 258 …</text>
+  <text x="535" y="130" class="small">human-readable states and conflicts: read it!</text>
+  <path class="edge" marker-end="url(#yb)" d="M150,49 L203,49"/><path class="edge" marker-end="url(#yb)" d="M335,45 L398,30"/><path class="edge" marker-end="url(#yb)" d="M335,52 L398,76"/><path class="edge" marker-end="url(#yb)" d="M330,62 L398,122"/>
+  <rect class="boxg" x="400" y="190" width="120" height="44" rx="8"/><text x="460" y="217" text-anchor="middle" class="lbl mono" font-weight="700">globals.h</text>
+  <path class="edge" marker-end="url(#yb)" d="M460,96 C440,130 440,150 458,188"/>
+  <text x="300" y="172" class="small">#include "y.tab.h"</text>
+  <rect class="boxm" x="610" y="190" width="270" height="44" rx="8"/><text x="745" y="217" text-anchor="middle" class="lbl mono">cminus.l · util.c · main.c</text>
+  <path class="edge" marker-end="url(#yb)" d="M608,212 L522,212"/><text x="565" y="204" text-anchor="middle" class="small">#include</text>
+  <text x="20" y="150" class="small">Token names now come from</text><text x="20" y="166" class="small">Bison, not from your enum.</text>
+  <text x="20" y="190" class="small">The %token names must be spelled</text><text x="20" y="206" class="small">exactly as cminus.l and</text><text x="20" y="222" class="small">printToken use them.</text>
+</svg>
+<figcaption>Why slide 61 says "overwrite your globals.h with yacc/globals.h". In Project 1 <em>you</em> defined the token numbers with an enum. In Project 2 Bison defines them, and the yacc version of <code>globals.h</code> simply includes Bison's header and declares <code>typedef int TokenType</code>. Keeping your old enum as well would define every token twice.</figcaption>
+</figure>
+
+<h2>6 · Design your AST from the output format</h2>
+<p>You are free to design the node types (slide 61). The output format fixes what must be <em>printable</em>, so derive the design from it. Each printed line is one node; lines indented beneath it are its children, in that order.</p>
+<div class="tablewrap"><table>
+<tr><th>Line to print</th><th>Children, in print order</th><th>Data the node must hold</th></tr>
+<tr><td><code>Variable Declaration: name = %s, type = %s</code></td><td>for arrays: the size, printed as <code>Const: %d</code></td><td>name; type (<code>int</code>, <code>void</code>, <code>int[]</code>, <code>void[]</code>)</td></tr>
+<tr><td><code>Function Declaration: name = %s, return type = %s</code></td><td>the parameters; the compound statement</td><td>name; return type</td></tr>
+<tr><td><code>Parameter: name = %s, type = %s</code></td><td>none</td><td>name; type</td></tr>
+<tr><td><code>Void Parameter</code></td><td>none</td><td>—</td></tr>
+<tr><td><code>Compound Statement:</code></td><td>local declarations; statements</td><td>—</td></tr>
+<tr><td><code>If Statement:</code></td><td>condition; then-statement</td><td>—</td></tr>
+<tr><td><code>If-Else Statement:</code></td><td>condition; then-statement; else-statement</td><td>—</td></tr>
+<tr><td><code>While Statement:</code></td><td>condition; body</td><td>—</td></tr>
+<tr><td><code>Return Statement:</code></td><td>the expression</td><td>—</td></tr>
+<tr><td><code>Non-value Return Statement</code></td><td>none</td><td>—</td></tr>
+<tr><td><code>Assign:</code></td><td>the variable; the expression</td><td>—</td></tr>
+<tr><td><code>Op: %s</code></td><td>left operand; right operand</td><td>which operator</td></tr>
+<tr><td><code>Variable: name = %s</code></td><td>for <code>a[i]</code>: the index expression</td><td>name</td></tr>
+<tr><td><code>Const: %d</code></td><td>none</td><td>the number</td></tr>
+<tr><td><code>Call: function name = %s</code></td><td>the arguments</td><td>name</td></tr>
+</table></div>
+<p>Note the punctuation: lines that <em>can</em> have children end with a colon, except the declaration, variable and call lines, which end with their data. <code>Void Parameter</code> and <code>Non-value Return Statement</code> have no colon. Copy the strings from the result files, not from memory.</p>
+
+<h3>Decisions to make before typing</h3>
+<div class="box idea"><span class="tag">Decide and write the answer in your journal</span>
+<ol>
+<li><b>How do I classify nodes?</b> TINY uses two levels: <code>nodekind</code> (statement or expression) and then <code>kind.stmt</code> / <code>kind.exp</code>. You can extend that (add a declaration kind), or flatten everything into one enum. Flat is simpler to <code>switch</code> on; two-level mirrors the skeleton's helper functions.</li>
+<li><b>How do I store a type?</b> You need at least <code>int</code>, <code>void</code>, <code>int[]</code>, <code>void[]</code> now, and "undetermined" in Phase 5. One enum for all five saves a redesign later.</li>
+<li><b>Is three children enough?</b> Find the node with the most children in the table above.</li>
+<li><b>If-with-else and if-without-else: one kind or two?</b> Either works; printing must distinguish them.</li>
+<li><b>Does <code>return;</code> get a different kind from <code>return e;</code>?</b> Or one kind with an optional child?</li>
+<li><b>What does the empty statement <code>;</code> become?</b> The result files never show it. Producing no node at all is the natural choice; then your code must tolerate a missing child.</li>
+<li><b>Where does a name live?</b> A node cannot point at <code>tokenString</code>; it needs its own copy (<code>copyString</code>).</li>
+</ol></div>
+
+<h3>Lists: one child slot, many items</h3>
+<p>Parameters, declarations, statements and arguments are lists of any length. As in Phase 0, a list is its first node plus a chain of <code>sibling</code> pointers. The skeleton's <code>stmt_seq</code> rule shows how a left-recursive rule appends to the chain. This is unmodified TINY code:</p>
+<pre class="c">stmt_seq    : stmt_seq SEMI stmt
+                 { YYSTYPE t = $1;
+                   if (t != NULL)
+                   { while (t-&gt;sibling != NULL)
+                        t = t-&gt;sibling;
+                     t-&gt;sibling = $3;
+                     $$ = $1; }
+                     else $$ = $3;
+                 }
+            | stmt  { $$ = $1; }
+            ;</pre>
+<figure id="sib">
+  <div class="kv">
+    <b>reduction</b><span id="sibRule"></span>
+    <b>$$ (the list so far)</b><span class="stackrow" id="sibList"></span>
+  </div>
+  <figcaption>Three statements arriving one at a time through the rule <code>stmt_seq : stmt_seq SEMI stmt</code>. <code>$1</code> is the list built so far, <code>$3</code> is the newcomer. The loop walks to the end of <code>$1</code> and hooks <code>$3</code> on. The <code>if (t != NULL)</code> guard matters as soon as a list may be empty, which in C-Minus is the case for rules 11, 12 and 28.</figcaption>
+</figure>
+
+<h3>How printTree turns the tree into text</h3>
+<p><code>printTree</code> in <code>util.c</code> is a loop over siblings with a recursive call for each child. On entry it increases the indentation by two; on exit it decreases it. So children are printed two spaces deeper than their parent, and siblings at the same depth.</p>
+<figure id="pt">
+  <div class="grid2">
+    <svg id="ptTree" role="img" aria-label="The tree being printed"></svg>
+    <div><div style="font:12px var(--mono);color:var(--muted)">output so far</div><div class="outlines" id="ptOut"></div></div>
+  </div>
+  <figcaption>Printing is a depth-first walk: a node, then everything below it, then its next sibling. The first line already has two spaces because <code>printTree</code> indents once before printing the root.</figcaption>
+</figure>
+
+<h2>7 · The stale-name problem (slide 67, hint 2)</h2>
+<p>When a rule's action runs, how do you know the <em>name</em> of the identifier that was in it? TINY's code reads the global <code>tokenString</code>. That only works if the identifier is the last thing the scanner has read. Usually it is not.</p>
+<figure id="stale">
+  <div class="kv">
+    <b>rule</b><span id="stRule"></span>
+    <b>parser stack</b><span class="stackrow" id="stStack"></span>
+    <b>tokenString right now</b><span id="stTok" class="mono" style="font-weight:700"></span>
+    <b>parser does</b><span id="stAct"></span>
+  </div>
+  <figcaption>Parsing <code>int count ;</code> twice: first with the name read at the end of the rule, then with a helper nonterminal that captures it immediately.</figcaption>
+</figure>
+<div class="box warn"><span class="tag">What the slides tell you to do, and why it works</span>
+<ul>
+<li>Introduce a tiny nonterminal for identifiers (the slide suggests <code>identifier : ID …</code>). Its action runs as soon as the <code>ID</code> token has been shifted, while <code>tokenString</code> still holds the name. Save the name and the line number in a node and pass it upward as <code>$$</code>.</li>
+<li>The same problem exists for the array size in <code>int x[10];</code>: by the time the declaration is reduced, <code>tokenString</code> is <code>;</code>. Numbers need the same treatment.</li>
+<li>Do <b>not</b> use an action in the middle of a rule the way TINY's <code>assign_stmt</code> does; the slide warns it "may cause unexpected actions" (a mid-rule action changes the numbering of <code>$n</code> and can create conflicts).</li>
+<li>Do not store the address of <code>tokenString</code>; copy with <code>copyString</code>.</li>
+</ul></div>
+<details><summary>Why is the helper rule safe? Does the parser not read ahead there too?</summary>
+<p>After shifting <code>ID</code>, the parser is in a state where the only thing it can possibly do is reduce <code>identifier : ID</code>. Bison marks such a state with a <em>default reduction</em> and performs it without asking the scanner for another token. Rules whose reduction depends on what comes next (for example "is there an <code>else</code>?") do read ahead first. Section 9 uses the same fact for line numbers.</p></details>
+
+<h2>8 · The dangling else</h2>
+<p>Rule 15 is ambiguous. For</p>
+<pre class="c">if (a &lt; 0) if (a &gt; 3) a = 3; else a = 4;</pre>
+<p>the grammar allows two different trees, and they mean different things:</p>
+<figure>
+  <div class="grid2">
+    <div><h4 style="margin-top:0;text-align:center">else belongs to the nearest if ✓</h4><svg id="de1" role="img" aria-label="Correct tree: else attached to inner if"></svg></div>
+    <div><h4 style="margin-top:0;text-align:center">else belongs to the outer if ✗</h4><svg id="de2" role="img" aria-label="Wrong tree: else attached to outer if"></svg></div>
+  </div>
+  <figcaption>C, and the slides, choose the left tree: an <code>else</code> pairs with the closest <code>if</code> that does not have one yet.</figcaption>
+</figure>
+<p>In parser terms: the stack holds <code>if ( expression ) statement</code> and the lookahead is <code>else</code>. The parser could <b>reduce</b> (declare the inner if finished, so the else goes to the outer one) or <b>shift</b> the <code>else</code> (attach it to the inner one). Two legal moves in one table cell is a <b>shift/reduce conflict</b>. I built the grammar exactly as on slide 36 and Bison reports:</p>
+<pre class="term">cminus.y: warning: 1 shift/reduce conflict [-Wconflicts-sr]</pre>
+<p>Bison's default (shift) happens to give the right tree, but the slides say every conflict costs points "even if it is just a warning". You must remove it. Two standard techniques exist; choose one and be able to explain it.</p>
+<div class="grid2">
+<div class="box idea"><span class="tag">Technique A · precedence declaration</span>
+<p>Bison resolves a shift/reduce conflict by comparing the precedence of the <em>rule</em> it could reduce with the precedence of the <em>lookahead token</em>. Give the else-less rule a lower precedence than the token <code>ELSE</code> and the conflict is resolved, explicitly, in favour of shifting. Slide 53 shows the ingredients: <code>%nonassoc</code> declarations (later lines bind tighter) and slide 55 shows <code>%prec</code>, which assigns a rule the precedence of a named token. You will need an extra, purely symbolic token name for the lower level.</p></div>
+<div class="box idea"><span class="tag">Technique B · rewrite the grammar</span>
+<p>Split <code>statement</code> into two nonterminals: statements in which every <code>if</code> has its <code>else</code> ("matched") and statements that end in an else-less <code>if</code> ("unmatched"). Then require that the statement between <code>if (…)</code> and <code>else</code> is always matched. The ambiguity disappears from the grammar itself. More typing, no precedence tricks, and you must apply the split to <code>while</code> as well.</p></div>
+</div>
+<pre class="term">yacc -d -v cminus.y          # must print no "conflict" line
+grep -n conflict y.output    # must print nothing</pre>
+
+<h2>9 · Line numbers: invisible now, graded later</h2>
+<p>Project 2's output shows no line numbers, yet slide 68 insists on them, because every error message in Project 3 prints <code>t-&gt;lineno</code>. The rules, collected from slides 68 and 85–88:</p>
+<div class="tablewrap"><table>
+<tr><th>Node</th><th>Its line number is</th><th>Example in the slides</th></tr>
+<tr><td>Variable, function and parameter declarations</td><td>the line of the <b>identifier</b></td><td><code>int</code>⏎<code>y;</code> on lines 3–4 is "defined at line 4"</td></tr>
+<tr><td>Expressions, including assignments</td><td>the line where the expression <b>starts</b></td><td><code>x +</code>⏎<code>y</code>⏎<code>+</code>⏎<code>5;</code> starting on line 6 reports line 6</td></tr>
+<tr><td>Statements</td><td>the line where the statement <b>ends</b></td><td><code>if(x +</code>⏎<code>y)</code>⏎<code>{}</code> on lines 6–8 reports "invalid condition at line 8"</td></tr>
+</table></div>
+
+<div class="box trap"><span class="tag">The lookahead trap (I measured this)</span>
+<p>The obvious code is "<code>$$-&gt;lineno = lineno;</code> in every action", using the scanner's global counter. That is right only when the parser has not read ahead. For this program from slide 88:</p>
+<pre class="c">    if(x +          /* line 6 */
+         y)         /* line 7 */
+    {}              /* line 8 */
+                    /* line 9 is empty */
+    return 0;       /* line 10 */</pre>
+<p>a parser that takes the global <code>lineno</code> when it reduces the if-statement stores <b>10</b>, not 8. Reason: to know whether an <code>else</code> follows, the parser must first read the next token, which is <code>return</code> on line 10, and reading it advances <code>lineno</code>. The same grammar stores the correct 8 for the inner <code>{}</code>, because a rule that ends in <code>}</code> is reduced without reading ahead.</p>
+<p>Taking the line from the last child instead is not a full answer either: if the body is an expression statement, its node carries the line where the expression <em>starts</em>, and if the body is an empty statement there may be no node at all.</p>
+</div>
+<div class="box tip"><span class="tag">How to think about it</span>
+<ul>
+<li>A line number is trustworthy only at the moment the relevant <em>token</em> has just been consumed. For a name that is the helper rule of section 7. For the end of a statement it is the moment its closing <code>;</code> or <code>}</code> is reduced.</li>
+<li>Whatever you capture at such a moment you can store (in a node, or in a variable of your parser) and use later, when the bigger rule is reduced.</li>
+<li>For a binary operation or an assignment, the start line is the start line of its left-most part, which is already stored in <code>$1</code>.</li>
+<li><b>Make it visible.</b> Temporarily print <code>[line %d]</code> after every node in <code>printTree</code>, and write test files in which every token is on its own line. Remove the debug print before running the official <code>diff</code>.</li>
+</ul></div>
+
+<h2>10 · Tasks: build the parser in slices</h2>
+<p>Do not type all 29 rules and then press build. Grow the grammar in slices; each slice parses a bigger subset of the language and has its own tiny test. At every slice Bison must report no conflicts.</p>
+<div class="box task"><span class="tag">Setup</span>
+<ul class="check">
+<li>Create <code>p2_parser/</code>. Copy from Project 1: <code>main.c util.c util.h scan.h cminus.l</code>. Copy from <code>compiler_project/</code>: <code>parse.h</code>, <code>yacc/globals.h</code> (as <code>globals.h</code>) and <code>yacc/tiny.y</code> (as <code>cminus.y</code>). Copy the Project 2 <code>Makefile</code> and tests. <code>scan.c</code> stays behind.</li>
+<li><code>main.c</code> (slide 60): <code>NO_PARSE FALSE</code>, <code>NO_ANALYZE TRUE</code>, <code>TraceScan FALSE</code>, <code>TraceParse TRUE</code>.</li>
+<li><code>cminus.y</code>: replace the <code>%token</code> lines with the C-Minus tokens, spelled exactly as in <code>cminus.l</code>; keep <code>ERROR</code>.</li>
+<li><code>globals.h</code>: redesign the "Syntax tree for parsing" block according to your decisions in section 6.</li>
+<li><code>util.c</code> / <code>util.h</code>: adapt the node-creating functions to your new node design; empty the body of the big <code>switch</code> in <code>printTree</code> for now.</li>
+</ul></div>
+<div class="box task"><span class="tag">Slice 1 · variable declarations only</span>
+<ul class="check">
+<li>Rules 1–5 with only the <code>var-declaration</code> alternative of rule 3, plus the helper rules for identifier and number. Print the declaration node (and its size child).</li>
+<li>Test with the three-line file below and compare.</li>
+</ul>
+<div class="grid2"><pre class="c">int x;
+void x;
+int x[3];</pre>
+<pre class="out">
+C-MINUS COMPILATION: ./s1.cm
+
+Syntax tree:
+  Variable Declaration: name = x, type = int
+  Variable Declaration: name = x, type = void
+  Variable Declaration: name = x, type = int[]
+    Const: 3</pre></div></div>
+<div class="box task"><span class="tag">Slice 2 · functions with empty bodies</span>
+<ul class="check">
+<li>Rules 6–10, with rules 11 and 12 producing only "empty" for the moment.</li>
+<li>Test both parameter forms.</li>
+</ul>
+<div class="grid2"><pre class="c">int func(int x, void y){}
+int func(void){}</pre>
+<pre class="out">  Function Declaration: name = func, return type = int
+    Parameter: name = x, type = int
+    Parameter: name = y, type = void
+    Compound Statement:
+  Function Declaration: name = func, return type = int
+    Void Parameter
+    Compound Statement:</pre></div>
+<p>Notice <code>void y</code> is accepted. That is correct here: it is grammatical, and only the semantic analyzer will complain.</p></div>
+<div class="box task"><span class="tag">Slice 3 · local declarations, return, simple expressions</span>
+<ul class="check">
+<li>Complete rules 11, 12, 13 (only the alternatives you have), 14, 17, and a minimal expression chain where <code>factor</code> is a variable or a number.</li>
+</ul>
+<div class="grid2"><pre class="c">int func(void){
+	int x;
+	int y;
+	return x;
+}</pre>
+<pre class="out">  Function Declaration: name = func, return type = int
+    Void Parameter
+    Compound Statement:
+      Variable Declaration: name = x, type = int
+      Variable Declaration: name = y, type = int
+      Return Statement:
+        Variable: name = x</pre></div></div>
+<div class="box task"><span class="tag">Slice 4 · all of expressions</span>
+<ul class="check">
+<li>Rules 18–29: assignment, array indexing, the three operator layers, parentheses, calls with arguments.</li>
+<li>Test precedence and associativity on purpose: <code>a - b - c</code>, <code>a + b * c</code>, <code>(a + b) * c</code>, <code>a = b = 3</code>, <code>f(g(1), x[i + 1])</code>. Draw the tree you expect <em>before</em> running.</li>
+</ul>
+<div class="grid2"><pre class="c">void main(void){
+	int temp;
+	temp = 3 + 5;
+	func(temp);
+}</pre>
+<pre class="out">      Variable Declaration: name = temp, type = int
+      Assign:
+        Variable: name = temp
+        Op: +
+          Const: 3
+          Const: 5
+      Call: function name = func
+        Variable: name = temp</pre></div></div>
+<div class="box task"><span class="tag">Slice 5 · if, while, and the conflict</span>
+<ul class="check">
+<li>Rules 15 and 16. Bison now reports one shift/reduce conflict. Open <code>y.output</code>, find the state that mentions it, and read which rule and which token are involved.</li>
+<li>Remove the conflict with technique A or B from section 8.</li>
+<li>Test the dangling-else program of slide 37 and check that the <code>else</code> lands on the inner if.</li>
+</ul></div>
+<div class="box task"><span class="tag">Slice 6 · official tests and line numbers</span>
+<ul class="check">
+<li><code>make cminus_parser</code>; <code>diff</code> both official tests.</li>
+<li>Switch on your temporary line-number print and verify all three rules of section 9 with files that spread tokens over many lines. Include the slide-88 program.</li>
+<li>Parse the "semantic error example" of slide 69 (<code>int main ( void a[] ) { void b; int c; d[1] = b + c; }</code>). It must parse without any error.</li>
+<li>Feed a few broken programs (missing <code>;</code>, <code>a &lt; b &lt; c</code>) and see <code>yyerror</code> report a syntax error rather than crash.</li>
+<li>Remove debug output, re-run the official <code>diff</code>, commit, tag <code>p2-done</code>.</li>
+</ul></div>
+
+<h2>11 · Debugging toolbox</h2>
+<div class="tablewrap"><table>
+<tr><th>Symptom</th><th>Where to look</th></tr>
+<tr><td>"N shift/reduce conflicts"</td><td><code>y.output</code>: search for "conflict". The state lists items with a dot showing how far each rule has been matched. Two items in one state, one finished and one that can continue with the lookahead, is your conflict.</td></tr>
+<tr><td>"reduce/reduce conflict"</td><td>Two different rules can both finish on the same input. Usually a duplicated alternative or two empty rules side by side.</td></tr>
+<tr><td>Syntax error on a correct program</td><td>Set <code>TraceScan</code> to TRUE: the token printed last before the error is the one the grammar did not expect. Often a scanner token name that is missing or misspelled in <code>%token</code>.</td></tr>
+<tr><td>Segmentation fault while printing</td><td>A <code>NULL</code> child dereferenced, or a union member read that was never written (printing <code>name</code> of a node that stores a number).</td></tr>
+<tr><td>Every identifier prints the same wrong name</td><td>You stored <code>tokenString</code> itself instead of a copy, or read it too late (section 7).</td></tr>
+<tr><td>Children appear in the wrong order or duplicated</td><td>Wrong <code>$n</code>: count <em>every</em> symbol on the right-hand side, tokens included.</td></tr>
+<tr><td>Want to watch the parser shift and reduce</td><td>Build the grammar with the <code>-t</code> option and set the variable <code>yydebug</code> to 1 before parsing; the parser then narrates every move.</td></tr>
+</table></div>
+
+<h2>12 · Traps</h2>
+<div class="box trap"><span class="tag">Things that cost people an evening</span>
+<ul>
+<li><b>Forgetting <code>$$ = $1;</code> in pass-through rules</b> such as <code>statement : expression_stmt</code>. Write it explicitly in every such rule; relying on defaults hides mistakes.</li>
+<li><b>Empty rules without an action.</b> <code>$$</code> then holds garbage. Set it to <code>NULL</code>.</li>
+<li><b>Hyphens.</b> Bison names cannot contain <code>-</code>; write <code>var_declaration</code>.</li>
+<li><b>Two-space indentation at the top level.</b> It comes from <code>printTree</code> itself. Do not add or remove indentation by hand.</li>
+<li><b><code>Variable Declaration … return type =</code></b> on slide 46 is a typo. The result files say <code>type =</code>.</li>
+<li><b>Old object files.</b> After replacing <code>globals.h</code>, run <code>make clean</code> once so that nothing compiled with the old token numbers survives.</li>
+<li><b>Project 1 flags left on.</b> <code>TraceScan TRUE</code> interleaves token lines with your tree.</li>
+</ul></div>
+
+<h2>13 · Self-test</h2>
+<details><summary>With the toy grammar of section 4, write the full shift/reduce sequence for <code>2 * 3 + 4</code>.</summary>
+<p>shift 2; reduce F→NUM; reduce T→F; shift *; shift 3; reduce F→NUM; reduce T→T*F; reduce E→T (lookahead is +, and a T cannot be followed by + except through E); shift +; shift 4; reduce F→NUM; reduce T→F; reduce E→E+T; accept. Note the contrast with <code>1 + 2 * 3</code>: here the multiplication is reduced <em>before</em> the plus is shifted.</p></details>
+<details><summary>Draw the AST of <code>a = b = c + 1</code> and say which grammar rule makes assignment group to the right.</summary>
+<p>Assign[ Variable a, Assign[ Variable b, Op +[ Variable c, Const 1 ] ] ]. Rule 18, <code>expression → var = expression</code>, has its recursion on the right-hand end, so the rightmost assignment is completed first and becomes a child of the one to its left.</p></details>
+<details><summary>Why is <code>x + 1 = 5</code> a syntax error in C-Minus rather than a semantic error?</summary>
+<p>The left side of <code>=</code> must be a <code>var</code> (rule 18), and <code>x + 1</code> is not derivable from <code>var</code>. The grammar itself forbids it, so the parser rejects it. In full C the grammar is looser and the check is semantic.</p></details>
+<details><summary>What exactly is on the parser's stack, and what is the lookahead, at the moment of the dangling-else conflict?</summary>
+<p>Stack (top on the right): … <code>IF LPAREN expression RPAREN statement</code>, where that statement is the inner complete if. Lookahead: <code>ELSE</code>. Shift attaches the else to the if whose parts are on top of the stack (the nearest); reduce would finish it as an else-less if first.</p></details>
+<details><summary>In <code>fun_declaration : type_specifier identifier LPAREN params RPAREN compound_stmt</code>, which <code>$n</code> is the body?</summary>
+<p><code>$6</code>. Tokens are counted: 1 type, 2 identifier, 3 <code>(</code>, 4 params, 5 <code>)</code>, 6 body.</p></details>
+<details><summary>Which of these are caught by the parser: (a) <code>int x; int x;</code> (b) <code>x = ;</code> (c) <code>void v;</code> (d) <code>while (1) int y;</code> (e) calling an undeclared function?</summary>
+<p>Only (b) and (d). (b): <code>=</code> needs an expression after it. (d): the body of a while is a <em>statement</em>, and a declaration is not a statement; declarations are only allowed at the top of a compound statement. (a), (c) and (e) are grammatical and wait for the semantic analyzer.</p></details>
+<details><summary>Why does a left-recursive list rule need a loop to append, and what would a right-recursive rule (<code>list : item list</code>) change?</summary>
+<p>With left recursion the list so far is <code>$1</code> and the new item comes last, so you must walk to the end to attach it. With right recursion the new item is <code>$1</code> and the rest is <code>$2</code>, so you could write <code>$1-&gt;sibling = $2</code> without a loop; but the parser would have to keep every item on its stack until the last one arrives. Left recursion keeps the stack shallow, which is why LR grammars prefer it.</p></details>
+
+<div class="box exam"><span class="tag">Exam angle</span>
+<p>Likely tasks: draw the AST or write the printed tree for a given snippet; trace a shift-reduce parse; explain the dangling else and how you resolved it; extend the grammar (add <code>for</code>, a unary minus, a <code>%</code> operator at the right precedence level, a <code>do-while</code>) and say which rules, node kinds and print lines change. For each extension practise naming the layer of the expression grammar it belongs to and whether it creates a conflict.</p></div>
+
+<h2>14 · Phase checklist</h2>
+<ul class="check">
+<li>Both official tests pass with an empty <code>diff</code>.</li>
+<li><code>yacc -d -v cminus.y</code> prints no conflict warning.</li>
+<li>Dangling-else test attaches the else to the inner if.</li>
+<li>Line numbers verified for declarations, expressions and statements, including the slide-88 case.</li>
+<li>The slide-69 program parses without error.</li>
+<li>No mid-rule actions; every name is a private copy.</li>
+<li>I can hand-simulate shift/reduce on the toy grammar.</li>
+<li>Committed and tagged.</li>
+</ul>
+
+<div class="pager" id="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+<script>
+(function () {
+  const t = (label, kids, cls, sub) => ({ label, kids, cls, sub });
+
+  /* parse tree vs AST */
+  G.drawTree('ptree', t('expression', [
+    t('var', [t('ID', null, 'acc', 'x')]),
+    t('=', null, 'acc'),
+    t('expression', [t('simple-expr', [t('additive-expr', [
+      t('additive-expr', [t('term', [t('factor', [t('NUM', null, 'acc', '3')])])]),
+      t('addop', [t('+', null, 'acc')]),
+      t('term', [t('factor', [t('NUM', null, 'acc', '5')])])
+    ])])])
+  ]), { h: 30, gapY: 18, maxWidth: 420 });
+  G.drawTree('atree', t('Assign', [t('Variable x'), t('Op +', [t('Const 3'), t('Const 5')])]), { maxWidth: 300 });
+
+  /* precedence tree */
+  G.drawTree('prec', t('Op -', [t('Variable u'), t('Op *', [t('Op /', [t('Variable u'), t('Variable v')]), t('Variable v')], 'acc')]), { maxWidth: 420 });
+
+  /* dangling else */
+  const cond1 = () => t('Op <', [t('a'), t('0')]), cond2 = () => t('Op >', [t('a'), t('3')]);
+  G.drawTree('de1', t('If', [cond1(), t('If-Else', [cond2(), t('a = 3'), t('a = 4', null, 'ok')], 'ok')]), { maxWidth: 420 });
+  G.drawTree('de2', t('If-Else', [cond1(), t('If', [cond2(), t('a = 3')]), t('a = 4', null, 'bad')], 'bad'), { maxWidth: 420 });
+
+  /* ---------- shift-reduce ---------- */
+  const C = n => t('Const ' + n);
+  const mul = () => t('Op *', [C(2), C(3)]);
+  const add = () => t('Op +', [C(1), mul()]);
+  const SR = [
+    { st: [], inp: ['1', '+', '2', '*', '3', '$'], act: 'shift', cap: 'Empty stack. Nothing can be reduced, so <b>shift</b> the first token.', val: null },
+    { st: ['NUM'], inp: ['+', '2', '*', '3', '$'], act: 'reduce  F → NUM', cap: 'The top of the stack is the complete right-hand side of rule 5. <b>Reduce</b>: pop NUM, push F. The action creates a leaf: <code>$$ = Const(1)</code>.', val: C(1), fresh: true },
+    { st: ['F'], inp: ['+', '2', '*', '3', '$'], act: 'reduce  T → F', cap: 'Rule 4. The action is just <code>$$ = $1</code>: the same node is passed up one layer. No new node.', val: C(1) },
+    { st: ['T'], inp: ['+', '2', '*', '3', '$'], act: 'reduce  E → T', cap: 'The lookahead is <code>+</code>. A T followed by + can only be a finished E, so reduce by rule 2. Again <code>$$ = $1</code>.', val: C(1) },
+    { st: ['E'], inp: ['+', '2', '*', '3', '$'], act: 'shift', cap: 'E alone is not the end (input remains). Shift <code>+</code>.', val: C(1) },
+    { st: ['E', '+'], inp: ['2', '*', '3', '$'], act: 'shift', cap: 'Shift the number.', val: null },
+    { st: ['E', '+', 'NUM'], inp: ['*', '3', '$'], act: 'reduce  F → NUM', cap: 'Rule 5 again: <code>$$ = Const(2)</code>.', val: C(2), fresh: true },
+    { st: ['E', '+', 'F'], inp: ['*', '3', '$'], act: 'reduce  T → F', cap: 'Pass it up: <code>$$ = $1</code>.', val: C(2) },
+    { st: ['E', '+', 'T'], inp: ['*', '3', '$'], act: 'shift   (not reduce!)', cap: '<b>The key moment.</b> <code>E + T</code> is the right-hand side of rule 1 and could be reduced. But the lookahead is <code>*</code>, and T can continue as <code>T * F</code>. The table says shift. Had the lookahead been <code>+</code> or the end, it would say reduce.', val: C(2) },
+    { st: ['E', '+', 'T', '*'], inp: ['3', '$'], act: 'shift', cap: 'Shift the number.', val: null },
+    { st: ['E', '+', 'T', '*', 'NUM'], inp: ['$'], act: 'reduce  F → NUM', cap: '<code>$$ = Const(3)</code>.', val: C(3), fresh: true },
+    { st: ['E', '+', 'T', '*', 'F'], inp: ['$'], act: 'reduce  T → T * F', cap: 'Rule 3. Three symbols are popped. The action builds an operator node from <code>$1</code> and <code>$3</code> (the <code>*</code> token is <code>$2</code>): <code>$$ = Op(*, $1, $3)</code>.', val: mul(), fresh: true },
+    { st: ['E', '+', 'T'], inp: ['$'], act: 'reduce  E → E + T', cap: 'Now the lookahead is the end marker, so rule 1 is reduced: <code>$$ = Op(+, $1, $3)</code>. <code>$3</code> is the whole multiplication subtree built a moment ago.', val: add(), fresh: true },
+    { st: ['E'], inp: ['$'], act: 'accept', cap: 'Stack holds the start symbol, input is empty: <b>accept</b>. The value of E is the finished tree; in your compiler the <code>program</code> rule stores it in <code>savedTree</code>.', val: add() }
+  ];
+  G.stepper('sr', {
+    n: SR.length, captions: SR.map(s => s.cap), interval: 2600,
+    render(i) {
+      const s = SR[i];
+      document.getElementById('srStack').innerHTML = s.st.length ? s.st.map((x, k) => '<span class="cell' + (k === s.st.length - 1 ? ' hot' : '') + '">' + x + '</span>').join('') : '<span class="cell">(empty)</span>';
+      document.getElementById('srIn').innerHTML = s.inp.map((x, k) => '<span class="cell' + (k === 0 ? ' new' : '') + '">' + x + '</span>').join('') + ' <span class="small" style="color:var(--muted);font-size:12px">← green = lookahead</span>';
+      document.getElementById('srAct').textContent = s.act;
+      const svg = document.getElementById('srTree');
+      if (s.val) { const v = JSON.parse(JSON.stringify(s.val)); if (s.fresh) v.cls = 'ok'; G.drawTree(svg, v, { maxWidth: 300 }); svg.style.visibility = 'visible'; }
+      else { G.drawTree(svg, t('token'), { maxWidth: 300 }); svg.style.visibility = 'hidden'; }
+    }
+  });
+
+  /* ---------- sibling list ---------- */
+  const SB = [
+    { rule: 'stmt_seq : stmt', list: ['s1'], cap: 'The first statement alone is reduced by the second alternative: <code>$$ = $1</code>. A list of one node; its <code>sibling</code> is NULL.' },
+    { rule: 'stmt_seq : stmt_seq SEMI stmt', list: ['s1', 's2'], cap: '<code>$1</code> is the list <em>s1</em>; <code>$3</code> is <em>s2</em>. The loop starts at s1, finds its sibling is NULL, and sets <code>s1-&gt;sibling = s2</code>. <code>$$ = $1</code>: the list is still identified by its first node.' },
+    { rule: 'stmt_seq : stmt_seq SEMI stmt', list: ['s1', 's2', 's3'], cap: '<code>$1</code> is still s1 (now a list of two). The loop walks s1 → s2, then sets <code>s2-&gt;sibling = s3</code>.' },
+    { rule: '(parent rule)', list: ['s1', 's2', 's3'], cap: 'The parent rule receives <code>s1</code> as one <code>$n</code> and stores it in a single child slot. The whole chain hangs from it.' }
+  ];
+  G.stepper('sib', {
+    n: SB.length, captions: SB.map(s => s.cap), interval: 2600,
+    render(i) {
+      const s = SB[i];
+      document.getElementById('sibRule').textContent = s.rule;
+      document.getElementById('sibList').innerHTML = s.list.map((x, k) => '<span class="cell' + (i < 3 && k === s.list.length - 1 ? ' new' : '') + '">' + x + '</span><span style="font:13px var(--mono)">→</span>').join('') + '<span class="cell">NULL</span>';
+    }
+  });
+
+  /* ---------- printTree ---------- */
+  const lines = [
+    ['Function Declaration: name = main, return type = void', 1],
+    ['Void Parameter', 2],
+    ['Compound Statement:', 2],
+    ['Variable Declaration: name = temp, type = int', 3],
+    ['Assign:', 3],
+    ['Variable: name = temp', 4],
+    ['Op: +', 4],
+    ['Const: 3', 5],
+    ['Const: 5', 5]
+  ];
+  const labels = ['FunDecl main', 'Void Param', 'Compound', 'VarDecl temp', 'Assign', 'Variable temp', 'Op +', 'Const 3', 'Const 5'];
+  const ptCap = [
+    '<code>printTree(root)</code> starts: indentation becomes 2, the root line is printed.',
+    'Recursive call for the first child slot (the parameters): indentation 4.',
+    'Back at indentation 2, then the second child slot (the body): indentation 4 again. Both children are at the same depth.',
+    'First child slot of the compound statement: its local declarations. Indentation 6.',
+    'The compound statement\'s second slot: the statement list. Same depth as the declaration.',
+    'Children of Assign, slot 0: the target variable.',
+    'Children of Assign, slot 1: the value expression.',
+    'Left operand of +.',
+    'Right operand of +. The walk then unwinds; every level decreases the indentation on its way out.'
+  ];
+  function ptTree(cur) {
+    const n = (k, kids) => t(labels[k], kids, k === cur ? 'hot' : k < cur ? 'ok' : '');
+    return n(0, [n(1), n(2, [n(3), n(4, [n(5), n(6, [n(7), n(8)])])])]);
+  }
+  G.stepper('pt', {
+    n: lines.length, captions: ptCap, interval: 2000,
+    render(i) {
+      G.drawTree('ptTree', ptTree(i), { maxWidth: 440 });
+      document.getElementById('ptOut').innerHTML = lines.slice(0, i + 1).map((l, k) => '<span class="' + (k === i ? 'new' : '') + '">' + ' '.repeat(l[1] * 2) + G.esc(l[0]) + '</span>').join('\n');
+    }
+  });
+
+  /* ---------- stale tokenString ---------- */
+  const ST = [
+    { rule: 'var_declaration : type_specifier ID SEMI', st: ['INT'], tok: '"int"', act: 'shift INT', cap: '<b>Version 1: read the name when the whole declaration is reduced.</b> The scanner delivers <code>int</code>.' },
+    { rule: 'var_declaration : type_specifier ID SEMI', st: ['type_specifier', 'ID'], tok: '"count"', act: 'shift ID', cap: 'The identifier is shifted. At this instant <code>tokenString</code> holds the name, but no action of ours runs: the rule is not finished.' },
+    { rule: 'var_declaration : type_specifier ID SEMI', st: ['type_specifier', 'ID', 'SEMI'], tok: '";"', act: 'shift SEMI', cap: 'The semicolon is shifted. <code>tokenString</code> has been overwritten.' },
+    { rule: 'var_declaration : type_specifier ID SEMI', st: ['var_declaration'], tok: '";"', act: 'reduce → action runs', cap: 'Only now does the action run. <code>copyString(tokenString)</code> copies <code>";"</code>. Your tree says <em>Variable Declaration: name = ;</em>', bad: true },
+    { rule: 'identifier : ID', st: ['type_specifier', 'ID'], tok: '"count"', act: 'shift ID', cap: '<b>Version 2: a helper nonterminal.</b> Same input. The identifier is shifted…' },
+    { rule: 'identifier : ID', st: ['type_specifier', 'identifier'], tok: '"count"', act: 'reduce identifier → action runs', cap: '…and the helper rule is reduced <em>immediately</em>, before the scanner is asked for anything else. Its action copies the name and the line number into a node. <code>tokenString</code> is still correct.', good: true },
+    { rule: 'var_declaration : type_specifier identifier SEMI', st: ['type_specifier', 'identifier', 'SEMI'], tok: '";"', act: 'shift SEMI', cap: 'The semicolon overwrites <code>tokenString</code>. It no longer matters.' },
+    { rule: 'var_declaration : type_specifier identifier SEMI', st: ['var_declaration'], tok: '";"', act: 'reduce → action runs', cap: 'The declaration\'s action takes the name and line from <code>$2</code>, the node the helper made. Correct name, correct line.', good: true }
+  ];
+  G.stepper('stale', {
+    n: ST.length, captions: ST.map(s => s.cap), interval: 2800,
+    render(i) {
+      const s = ST[i];
+      document.getElementById('stRule').textContent = s.rule;
+      document.getElementById('stStack').innerHTML = s.st.map((x, k) => '<span class="cell' + (k === s.st.length - 1 ? ' hot' : '') + '">' + x + '</span>').join('');
+      const tk = document.getElementById('stTok');
+      tk.textContent = s.tok; tk.style.color = s.bad ? 'var(--bad)' : s.good ? 'var(--ok)' : '';
+      document.getElementById('stAct').textContent = s.act;
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 1 · Scanner by hand (DFA) — C-Minus plan</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="side" id="side"></aside>
+<main>
+
+<div class="kicker">Phase 1 · Project 1, method 1 · about 6–9 hours</div>
+<h1>The scanner, written by hand as a DFA</h1>
+<p class="lead">You will turn TINY's <code>scan.c</code> into a C-Minus scanner. The program <code>cminus_cimpl</code> reads a source file and prints one line per token. Small program, but it contains the idea every later phase depends on: a machine that is always in exactly one <em>state</em> and moves on one character at a time.</p>
+
+<div class="box task"><span class="tag">You are done with this phase when</span>
+<ul>
+<li><code>diff</code> between your output and <code>result.1.txt</code> / <code>result.2.txt</code> prints nothing.</li>
+<li>Your scanner survives the edge cases in section 8.</li>
+<li>You can draw the whole DFA on paper from memory and say what each state is waiting for.</li>
+</ul>
+</div>
+
+<h2>1 · What a scanner does</h2>
+<p>The scanner (also called the <b>lexer</b>) cuts the character stream into <b>tokens</b>. Three words are easy to mix up:</p>
+<div class="tablewrap"><table>
+<tr><th>Word</th><th>Meaning</th><th>Example</th></tr>
+<tr><td><b>Token</b></td><td>The category. In code it is a value of the enum <code>TokenType</code>.</td><td><code>ID</code>, <code>NUM</code>, <code>LE</code>, <code>WHILE</code></td></tr>
+<tr><td><b>Lexeme</b></td><td>The exact characters matched. Stored in <code>tokenString</code>.</td><td><code>gcd</code>, <code>42</code>, <code>&lt;=</code>, <code>while</code></td></tr>
+<tr><td><b>Pattern</b></td><td>The rule that says which lexemes belong to a token.</td><td>"a letter followed by letters or digits"</td></tr>
+</table></div>
+<p>The rest of the compiler never sees characters again. If the scanner calls <code>&lt;=</code> two tokens instead of one, the parser will reject a correct program, and you will look for the bug in the wrong file.</p>
+
+<h2>2 · The C-Minus lexical rules, decoded</h2>
+<p>From slides 11–12. Read each row and ask yourself "how would I know, one character at a time?"</p>
+<div class="tablewrap"><table>
+<tr><th>Rule</th><th>Details</th><th>What it means for your code</th></tr>
+<tr><td>6 reserved words</td><td><code>int void if else while return</code>, lower case only</td><td>Scan as an identifier first, then look the text up in a table. <code>If</code> and <code>IF</code> are plain identifiers.</td></tr>
+<tr><td>19 symbols</td><td><code>+ - * / &lt; &lt;= &gt; &gt;= == != = ; , ( ) [ ] { }</code></td><td>Eleven can be decided from one character. <code>= &lt; &gt; ! /</code> need a peek at the next character.</td></tr>
+<tr><td>ID</td><td><code>letter (letter | digit)*</code></td><td>Starts with a letter; digits allowed afterwards. <code>x1</code> is one ID. TINY allowed letters only, so this must change.</td></tr>
+<tr><td>NUM</td><td><code>digit digit*</code></td><td>One or more digits. No sign, no decimal point. <code>12ab</code> is NUM <code>12</code> followed by ID <code>ab</code>.</td></tr>
+<tr><td>White space</td><td>space, tab, newline</td><td>Skipped, but it <em>separates</em> tokens: <code>int x</code> is two tokens, <code>intx</code> is one.</td></tr>
+<tr><td>Comments</td><td><code>/* … */</code>, may span lines, do not nest, no <code>//</code></td><td>Produce no token. In <code>/* /* */</code> the second <code>/*</code> is just text; the comment ends at the first <code>*/</code>.</td></tr>
+</table></div>
+<p>There is no token for a lone <code>!</code>. Anything that fits no rule becomes the token <code>ERROR</code>.</p>
+
+<h2>3 · The output format, exactly</h2>
+<p>Each token line is: one TAB, the line number, a colon, one space, the token text, newline. The first two lines of the whole output are an empty line and the header.</p>
+<pre class="out">
+C-MINUS COMPILATION: ./test.1.txt
+	4: reserved word: int
+	4: ID, name= gcd
+	4: (
+	6: ==
+	6: NUM, val= 0
+	17: EOF</pre>
+<div class="tablewrap"><table>
+<tr><th>Token</th><th>What printToken must print</th><th>Token</th><th>What printToken must print</th></tr>
+<tr><td>the six reserved words</td><td><code>reserved word: </code> + the lexeme</td><td><code>ID</code></td><td><code>ID, name= </code> + lexeme</td></tr>
+<tr><td><code>NUM</code></td><td><code>NUM, val= </code> + lexeme</td><td><code>ENDFILE</code></td><td><code>EOF</code></td></tr>
+<tr><td>each symbol</td><td>the symbol itself, e.g. <code>&lt;=</code></td><td><code>ERROR</code></td><td><code>ERROR: </code> + lexeme</td></tr>
+</table></div>
+<div class="box trap"><span class="tag">Format traps</span>
+<ul>
+<li><code>name=</code> and <code>val=</code> have <b>no space before</b> the equals sign and one after. Slide 13's legend shows a space before; the real result files do not. Trust the files.</li>
+<li>The header line starts with a newline (<code>"\nC-MINUS COMPILATION: %s\n"</code>). The skeleton prints <code>TINY COMPILATION</code>; you must change the word.</li>
+<li>The tab comes from <code>"\t%d: "</code> in <code>getToken</code>. Do not replace it with spaces because it "looks the same".</li>
+</ul></div>
+
+<h2>4 · The idea: a finite automaton</h2>
+<p>A <b>deterministic finite automaton</b> (DFA) is a set of <b>states</b> (circles) joined by <b>transitions</b> (arrows labelled with characters). You start in <code>START</code>. For every character you read, you follow the arrow carrying that character. "Deterministic" means there is never a choice: one state plus one character gives exactly one next state.</p>
+<p>Why do some tokens need extra states? Because of <b>lookahead</b>. After reading <code>&lt;</code> you cannot know whether the token is <code>&lt;</code> or <code>&lt;=</code> until you see the next character. So you move to a waiting state, <code>INLT</code>, read one more character, and then decide. If that character was not <code>=</code>, it belongs to the <em>next</em> token and must be pushed back.</p>
+
+<h3>Interactive: the C-Minus scanner DFA</h3>
+<figure id="dfa" class="anim">
+  <div class="ctl" style="margin-top:0">
+    <select id="dfaPreset" aria-label="Example input">
+      <option value="x1 &lt;= 42;">x1 &lt;= 42;</option>
+      <option value="a=b==c">a=b==c</option>
+      <option value="while(i!=0)">while(i!=0)</option>
+      <option value="a/b/*c*/d">a/b/*c*/d</option>
+      <option value="/* **/ 7">/* **/ 7</option>
+      <option value="12ab !x">12ab !x</option>
+      <option value="/* oops">/* oops (never closed)</option>
+    </select>
+    <input type="text" id="dfaIn" size="22" aria-label="Your own input" placeholder="or type your own">
+    <button type="button" id="dfaLoad">Load</button>
+    <button type="button" id="dfaBack">◀ Back</button>
+    <button type="button" id="dfaStep" class="primary">Read next char ▶</button>
+    <button type="button" id="dfaPlay">▶ Play</button>
+    <span class="count" id="dfaCount"></span>
+  </div>
+  <div class="tape" id="dfaTape"></div>
+  <div class="kv">
+    <b>state</b><span id="dfaState"></span>
+    <b>tokenString</b><span id="dfaStr"></span>
+    <b>tokens so far</b><span class="chips" id="dfaToks"></span>
+  </div>
+  <div class="cap" id="dfaCap"></div>
+  <svg id="dfaSvg" viewBox="0 0 880 525" role="img" aria-label="State diagram of the C-Minus scanner"></svg>
+  <figcaption>The yellow circle is the current state; the red arrow is the transition just taken. Labels on arrows into DONE name the token that results. Two things are left out to keep the picture readable: an end-of-file inside a comment goes straight to DONE with the token ENDFILE, and the small "to START" circle stands for an arrow back to START.</figcaption>
+</figure>
+
+<div class="box tip"><span class="tag">Things to try in the simulator</span>
+<ul>
+<li><code>a=b==c</code>: watch <code>INEQ</code> decide between ASSIGN and EQ, and see which decision needs a push-back.</li>
+<li><code>/* **/ 7</code>: the comment ends with <code>**/</code>. Watch what <code>INCOMMENT_</code> does on the second star. Many hand-written scanners get this wrong.</li>
+<li><code>a/b/*c*/d</code>: the same character <code>/</code> is once a division and once the start of a comment.</li>
+<li><code>12ab !x</code>: a number glued to a word, and a lone <code>!</code>.</li>
+</ul></div>
+
+<h2>5 · How the skeleton's scan.c is organised</h2>
+<p>Read <code>scan.c</code> with this section beside it. It has four parts.</p>
+
+<h3>5.1 · Reading characters: <code>getNextChar</code> and <code>ungetNextChar</code></h3>
+<p>The file is not read character by character. One whole line is read into the array <code>lineBuf</code>, and <code>linepos</code> remembers which character comes next. Un-reading a character is then trivial: <code>linepos--</code>.</p>
+<figure id="buf">
+  <div class="kv">
+    <b>call</b><span id="bufCall"></span>
+    <b>lineno</b><span id="bufLine"></span>
+    <b>bufsize</b><span id="bufSize"></span>
+    <b>linepos</b><span id="bufPos"></span>
+  </div>
+  <div style="font:12px var(--mono);color:var(--muted)">lineBuf (the yellow cell is the one the next getNextChar will return)</div>
+  <div class="tape" id="bufTape"></div>
+  <figcaption>The file being scanned has two lines: <code>x=1</code> and <code>y&lt;=2</code>. Notice when <code>lineno</code> changes: only when a new line has to be loaded.</figcaption>
+</figure>
+<div class="box warn"><span class="tag">Consequences worth remembering</span>
+<ul>
+<li><code>lineno</code> is the number of the line currently in the buffer. A token gets the line number that is current <em>when the token is finished</em>.</li>
+<li>At end of file <code>lineno</code> is incremented once more before <code>EOF</code> is returned. That is why a 16-line file reports <code>17: EOF</code>.</li>
+<li><code>ungetNextChar</code> does nothing once the end of file has been seen (the <code>EOF_flag</code>). Otherwise un-reading the EOF would re-deliver the last real character.</li>
+</ul></div>
+
+<h3>5.2 · The reserved-word table</h3>
+<p>An array of <code>{text, token}</code> pairs plus <code>reservedLookup</code>, a loop that compares <code>tokenString</code> with each entry. Slide 21 shows the finished C-Minus table. <code>MAXRESERVED</code> in <code>globals.h</code> must equal the number of entries; the loop trusts it.</p>
+
+<h3>5.3 · <code>getToken</code>: the DFA in C</h3>
+<pre class="c">while (state != DONE)
+{ int c = getNextChar();
+  save = TRUE;
+  switch (state)
+  { case START:      /* look at c, choose the next state            */
+    case INASSIGN:   /* TINY's two-character token ":="             */
+    case INNUM:      /* ...                                         */
+  }
+  if ((save) &amp;&amp; (tokenStringIndex &lt;= MAXTOKENLEN))
+    tokenString[tokenStringIndex++] = (char) c;
+  if (state == DONE)
+  { tokenString[tokenStringIndex] = '\0';
+    if (currentToken == ID)
+      currentToken = reservedLookup(tokenString);
+  }
+}</pre>
+<p>Every trip round the loop reads exactly one character and makes exactly one transition. Four variables carry everything:</p>
+<div class="tablewrap"><table>
+<tr><th>Variable</th><th>Role</th></tr>
+<tr><td><code>state</code></td><td>Which circle of the diagram you are in. Always <code>START</code> at the beginning of a call.</td></tr>
+<tr><td><code>currentToken</code></td><td>Set at the moment you move to <code>DONE</code>: the answer.</td></tr>
+<tr><td><code>save</code></td><td>"Does this character belong to the lexeme?" It is TRUE by default; you set it FALSE for white space, for comment characters, and for a character you push back.</td></tr>
+<tr><td><code>tokenStringIndex</code></td><td>Where the next saved character goes in <code>tokenString</code>.</td></tr>
+</table></div>
+
+<h3>5.4 · The model to imitate: TINY's <code>:=</code></h3>
+<p>The skeleton already contains one two-character token. This is the unmodified skeleton code, and it is the template for every lookahead state you will add:</p>
+<pre class="c">case INASSIGN:
+  state = DONE;
+  if (c == '=')
+    currentToken = ASSIGN;
+  else
+  { /* backup in the input */
+    ungetNextChar();
+    save = FALSE;
+    currentToken = ERROR;
+  }
+  break;</pre>
+<p>Read it as a sentence: "I have seen <code>:</code>. Whatever comes now, the token ends here. If it is <code>=</code>, the token is <code>:=</code>. If not, that character is not mine: give it back, do not save it, and report an error because a lone colon means nothing in TINY." For C-Minus, a lone <code>&lt;</code> does mean something, so the <code>else</code> branch will produce a real token instead of <code>ERROR</code>.</p>
+
+<h2>6 · Design your DFA on paper first</h2>
+<p>Slide 22 hints at the state names: <code>INEQ, INLT, INGT, INNE, INOVER, INCOMMENT, INCOMMENT_</code>, in addition to <code>START, INNUM, INID, DONE</code>. Before writing C, fill in this table by hand. Each cell answers: next state? token (if DONE)? push the character back? save it?</p>
+<div class="tablewrap"><table>
+<tr><th>In state…</th><th>…the scanner has seen</th><th>Your job: for each possible next character, decide</th></tr>
+<tr><td><code>START</code></td><td>nothing yet</td><td>digit, letter, <code>= &lt; &gt; ! /</code>, white space, the eleven one-character symbols, EOF, anything else</td></tr>
+<tr><td><code>INNUM</code></td><td>one or more digits</td><td>digit / not a digit</td></tr>
+<tr><td><code>INID</code></td><td>a letter, then letters or digits</td><td>letter or digit / anything else</td></tr>
+<tr><td><code>INEQ</code></td><td><code>=</code></td><td><code>=</code> / anything else</td></tr>
+<tr><td><code>INLT</code>, <code>INGT</code></td><td><code>&lt;</code> or <code>&gt;</code></td><td><code>=</code> / anything else</td></tr>
+<tr><td><code>INNE</code></td><td><code>!</code></td><td><code>=</code> / anything else</td></tr>
+<tr><td><code>INOVER</code></td><td><code>/</code></td><td><code>*</code> / anything else</td></tr>
+<tr><td><code>INCOMMENT</code></td><td><code>/*</code> and some comment text</td><td><code>*</code> / EOF / anything else</td></tr>
+<tr><td><code>INCOMMENT_</code></td><td>comment text ending in <code>*</code></td><td><code>/</code> / <code>*</code> / EOF / anything else</td></tr>
+</table></div>
+<details><summary>Check your table (open only after you have filled yours in)</summary>
+<div class="tablewrap"><table>
+<tr><th>State</th><th>Next char</th><th>Go to</th><th>Token</th><th>Push back?</th><th>Save?</th></tr>
+<tr><td rowspan="6"><code>START</code></td><td>digit</td><td>INNUM</td><td></td><td>no</td><td>yes</td></tr>
+<tr><td>letter</td><td>INID</td><td></td><td>no</td><td>yes</td></tr>
+<tr><td><code>=</code> <code>&lt;</code> <code>&gt;</code> <code>!</code></td><td>INEQ / INLT / INGT / INNE</td><td></td><td>no</td><td>yes</td></tr>
+<tr><td><code>/</code></td><td>INOVER</td><td></td><td>no</td><td>your choice (see note)</td></tr>
+<tr><td>space, tab, newline</td><td>START</td><td></td><td>no</td><td>no</td></tr>
+<tr><td><code>+ - * ; , ( ) [ ] { }</code>, EOF, other</td><td>DONE</td><td>the matching token; ENDFILE; ERROR</td><td>no</td><td>yes (no for EOF)</td></tr>
+<tr><td rowspan="2"><code>INNUM</code></td><td>digit</td><td>INNUM</td><td></td><td>no</td><td>yes</td></tr>
+<tr><td>other</td><td>DONE</td><td>NUM</td><td>yes</td><td>no</td></tr>
+<tr><td rowspan="2"><code>INID</code></td><td>letter or digit</td><td>INID</td><td></td><td>no</td><td>yes</td></tr>
+<tr><td>other</td><td>DONE</td><td>ID (then table lookup)</td><td>yes</td><td>no</td></tr>
+<tr><td rowspan="2"><code>INEQ</code></td><td><code>=</code></td><td>DONE</td><td>EQ</td><td>no</td><td>yes</td></tr>
+<tr><td>other</td><td>DONE</td><td>ASSIGN</td><td>yes</td><td>no</td></tr>
+<tr><td rowspan="2"><code>INLT</code> / <code>INGT</code></td><td><code>=</code></td><td>DONE</td><td>LE / GE</td><td>no</td><td>yes</td></tr>
+<tr><td>other</td><td>DONE</td><td>LT / GT</td><td>yes</td><td>no</td></tr>
+<tr><td rowspan="2"><code>INNE</code></td><td><code>=</code></td><td>DONE</td><td>NE</td><td>no</td><td>yes</td></tr>
+<tr><td>other</td><td>DONE</td><td>ERROR</td><td>yes</td><td>no</td></tr>
+<tr><td rowspan="2"><code>INOVER</code></td><td><code>*</code></td><td>INCOMMENT</td><td></td><td>no</td><td>no</td></tr>
+<tr><td>other</td><td>DONE</td><td>OVER</td><td>yes</td><td>no</td></tr>
+<tr><td rowspan="3"><code>INCOMMENT</code></td><td><code>*</code></td><td>INCOMMENT_</td><td></td><td>no</td><td>no</td></tr>
+<tr><td>EOF</td><td>DONE</td><td>ENDFILE</td><td>no</td><td>no</td></tr>
+<tr><td>other</td><td>INCOMMENT</td><td></td><td>no</td><td>no</td></tr>
+<tr><td rowspan="4"><code>INCOMMENT_</code></td><td><code>/</code></td><td>START</td><td></td><td>no</td><td>no</td></tr>
+<tr><td><code>*</code></td><td>INCOMMENT_ (stay!)</td><td></td><td>no</td><td>no</td></tr>
+<tr><td>EOF</td><td>DONE</td><td>ENDFILE</td><td>no</td><td>no</td></tr>
+<tr><td>other</td><td>INCOMMENT</td><td></td><td>no</td><td>no</td></tr>
+</table></div>
+<p><b>Note on <code>/</code>.</b> When you read <code>/</code> in START you do not yet know whether it is a division or the start of a comment. If you save it and it turns out to be a comment, the next token's <code>tokenString</code> starts with a stray <code>/</code> unless you undo it (reset <code>tokenStringIndex</code>). If you do not save it and it turns out to be a division, <code>tokenString</code> is empty for the OVER token, which is harmless for printing because <code>printToken</code> prints symbols from the token type, not from the string. Choose one and be able to justify it.</p>
+</details>
+
+<h2>7 · Tasks, in order</h2>
+<p>Work in <code>p1_scanner/</code>. Build inside the container after every task. Expect compile errors after tasks 3–5; they disappear as you finish the set.</p>
+<div class="box task"><span class="tag">Tasks</span>
+<ul class="check">
+<li><b>Collect the files.</b> From <code>compiler_project/</code>: <code>main.c util.c util.h scan.c scan.h globals.h</code>, and <code>lex/cminus.l</code> (needed in Phase 2). From <code>Resources/1_Scanner_Makefile_Testcase/…</code>: <code>Makefile</code>, both tests and both results. Commit this untouched state to git.</li>
+<li><b>main.c.</b> Set <code>NO_PARSE</code> to TRUE and <code>TraceScan</code> to TRUE (slide 16). Change the header text to <code>C-MINUS COMPILATION</code>. Leave <code>EchoSource</code> FALSE: the reference output has no source echo.</li>
+<li><b>globals.h.</b> Set <code>MAXRESERVED</code> to 6 and replace the token list with the C-Minus one from slide 17: reserved words <code>IF, ELSE, WHILE, RETURN, INT, VOID</code>; then <code>ID, NUM</code>; then the 19 symbols <code>ASSIGN, EQ, NE, LT, LE, GT, GE, PLUS, MINUS, TIMES, OVER, LPAREN, RPAREN, LBRACE, RBRACE, LCURLY, RCURLY, SEMI, COMMA</code>. Keep <code>ENDFILE, ERROR</code> first.</li>
+<li><b>util.c, printToken.</b> Remove the TINY cases, add a case for every C-Minus token so that it prints the text in the table of section 3. Note the course's naming: <code>LBRACE</code>/<code>RBRACE</code> are the square brackets <code>[ ]</code> and <code>LCURLY</code>/<code>RCURLY</code> are <code>{ }</code>.</li>
+<li><b>scan.c, reserved words.</b> Replace the table contents (slide 21).</li>
+<li><b>scan.c, states.</b> Extend the <code>StateType</code> enum with the new state names; remove <code>INASSIGN</code> once nothing uses it.</li>
+<li><b>scan.c, START.</b> Rewrite the <code>START</code> case: where each first character leads. Remove TINY's <code>{</code>-comment and <code>:</code> handling. Add the one-character symbols that TINY did not have.</li>
+<li><b>scan.c, lookahead states.</b> Write <code>INEQ</code> by adapting the <code>INASSIGN</code> template. Build, test with a one-line file containing <code>a = b == c</code>. Then write <code>INLT</code>, <code>INGT</code>, <code>INNE</code> the same way.</li>
+<li><b>scan.c, identifiers.</b> Make <code>INID</code> accept digits after the first letter. One function call changes.</li>
+<li><b>scan.c, division and comments.</b> Write <code>INOVER</code>, <code>INCOMMENT</code>, <code>INCOMMENT_</code>. Do this last: it is the only part where a state loops back to <code>START</code>.</li>
+<li><b>Official tests.</b> <code>make cminus_cimpl</code>, then run and <code>diff</code> both test files as shown below.</li>
+<li><b>Edge cases.</b> Work through section 8.</li>
+<li><b>Clean up.</b> Fix what the compiler warns about in the code you wrote, commit, write the journal entry.</li>
+</ul></div>
+<pre class="term">make cminus_cimpl
+./cminus_cimpl ./test.1.txt &gt; my.1.txt &amp;&amp; diff my.1.txt result.1.txt &amp;&amp; echo PASS 1
+./cminus_cimpl ./test.2.txt &gt; my.2.txt &amp;&amp; diff my.2.txt result.2.txt &amp;&amp; echo PASS 2</pre>
+
+<div class="box tip"><span class="tag">When diff shows a difference</span>
+<p>Lines beginning with <code>&lt;</code> are yours, lines beginning with <code>&gt;</code> are the reference. Look only at the <em>first</em> difference; later ones are usually consequences. If two lines look identical, the difference is invisible: run both through <code>cat -A</code> and compare tabs (<code>^I</code>) and trailing spaces.</p></div>
+
+<h2>8 · Edge cases to test yourself</h2>
+<p>The two official tests exercise only the easy paths. Write each of these as a one-line file, predict the output on paper, then run. The expected results below were checked against a scanner that reproduces both official result files exactly.</p>
+<div class="tablewrap"><table>
+<tr><th>Input</th><th>Expected tokens</th><th>What it tests</th></tr>
+<tr><td><code>x1 y2z</code></td><td>ID <code>x1</code>, ID <code>y2z</code></td><td>digits inside identifiers</td></tr>
+<tr><td><code>12ab</code></td><td>NUM <code>12</code>, ID <code>ab</code></td><td>NUM ends at a non-digit, no space needed</td></tr>
+<tr><td><code>a&lt;=b&gt;=c==d!=e</code></td><td>ID, <code>&lt;=</code>, ID, <code>&gt;=</code>, ID, <code>==</code>, ID, <code>!=</code>, ID</td><td>all four two-character operators without spaces</td></tr>
+<tr><td><code>a&lt;b&gt;c=d</code></td><td>ID, <code>&lt;</code>, ID, <code>&gt;</code>, ID, <code>=</code>, ID</td><td>the same states taking the other exit</td></tr>
+<tr><td><code>!x</code></td><td><code>ERROR: !</code>, ID <code>x</code></td><td>lone <code>!</code>; and <code>x</code> must not be swallowed</td></tr>
+<tr><td><code>a/b</code></td><td>ID, <code>/</code>, ID</td><td>division</td></tr>
+<tr><td><code>a/*x*/b</code></td><td>ID <code>a</code>, ID <code>b</code></td><td>comment between tokens, no spaces</td></tr>
+<tr><td><code>/* a **/ 7</code></td><td>NUM <code>7</code></td><td>comment ending in <code>**/</code></td></tr>
+<tr><td><code>/* /* */ 7</code></td><td>NUM <code>7</code></td><td>no nesting</td></tr>
+<tr><td><code>/* a * b / c */ 7</code></td><td>NUM <code>7</code></td><td>stars and slashes inside a comment that do not end it</td></tr>
+<tr><td><code>Int IF int</code></td><td>ID <code>Int</code>, ID <code>IF</code>, reserved word <code>int</code></td><td>keywords are case-sensitive</td></tr>
+<tr><td><code>intx</code></td><td>ID <code>intx</code></td><td>a keyword must be the whole lexeme</td></tr>
+<tr><td>a comment spanning three lines, then <code>x</code></td><td>ID <code>x</code> with the line number of the line it is on</td><td>line counting through comments</td></tr>
+<tr><td><code>/* never closed</code></td><td>only <code>EOF</code></td><td>end of file inside a comment must not loop forever</td></tr>
+</table></div>
+
+<h2>9 · Traps</h2>
+<div class="box trap"><span class="tag">Bugs that almost everyone writes once</span>
+<ul>
+<li><b>Forgetting <code>save = FALSE</code> when pushing back.</b> The pushed-back character is appended to <code>tokenString</code> anyway, so you print <code>ID, name= x;</code>. Symptom: lexemes with one extra character at the end.</li>
+<li><b>Forgetting to push back.</b> The character after <code>&lt;</code> disappears. Symptom: <code>a&lt;b</code> prints ID, <code>&lt;</code>, and nothing for <code>b</code>.</li>
+<li><b><code>INCOMMENT_</code> leaving on <code>*</code>.</b> If a star sends you back to <code>INCOMMENT</code>, then in <code>**/</code> the second star is "used up" and the comment never ends. On a star you must <em>stay</em> in <code>INCOMMENT_</code>.</li>
+<li><b>No EOF check inside the comment states.</b> An unterminated comment then loops forever. If your program hangs, this is the first place to look.</li>
+<li><b>Leaving TINY cases behind.</b> TINY treats <code>{</code> as "start of comment". If that code survives, every C-Minus function body is swallowed as a comment.</li>
+<li><b><code>MAXRESERVED</code> not matching the table.</b> Too large: <code>strcmp</code> on an empty entry crashes. Too small: the last keywords become identifiers.</li>
+<li><b>Forgetting <code>break</code> in a <code>switch</code>.</b> C falls through into the next case silently.</li>
+</ul></div>
+
+<h2>10 · Self-test</h2>
+<details><summary>Trace by hand: which states does <code>getToken</code> pass through for the input <code>&lt;=5</code>, across two calls?</summary>
+<p>Call 1: START —<code>&lt;</code>→ INLT —<code>=</code>→ DONE, token LE, tokenString <code>&lt;=</code>, nothing pushed back. Call 2: START —<code>5</code>→ INNUM —(newline or EOF)→ DONE, token NUM, tokenString <code>5</code>, the terminating character pushed back.</p></details>
+<details><summary>Why can keywords not have their own DFA states (in this design), and what would it cost if they did?</summary>
+<p>They could, but every keyword would need a chain of states (<code>i</code>→<code>in</code>→<code>int</code>) with an escape to <code>INID</code> at every step for words like <code>integer</code>. The table lookup after scanning an identifier gives the same result with six table rows. The price is a few string comparisons per identifier.</p></details>
+<details><summary>What is the exact output for a file containing only <code>a/*b</code> followed by a newline?</summary>
+<p>The header, then <code>1: ID, name= a</code>, then <code>2: EOF</code>. The comment never closes, so everything after <code>/*</code> is consumed and end of file is reached inside the comment. (Line 2 because the buffer reader increments <code>lineno</code> before discovering the end of file.)</p></details>
+<details><summary>If <code>ungetNextChar</code> did not exist, how could the DFA still be made to work?</summary>
+<p>By keeping one character of lookahead in a variable: instead of reading at the top of the loop, look at the saved "next character" and only advance when the current state consumes it. That is how generated scanners work internally. The push-back function is the simplest way to get one character of lookahead.</p></details>
+<details><summary>Is <code>3x=4</code> a lexical error?</summary>
+<p>No. The scanner happily produces NUM <code>3</code>, ID <code>x</code>, <code>=</code>, NUM <code>4</code>. It is the <em>parser</em> that will object, because no grammar rule allows a number directly followed by an identifier. Knowing which phase rejects what is a favourite exam question.</p></details>
+<details><summary>Where would you change the code to allow underscores in identifiers?</summary>
+<p>Two places in <code>getToken</code>: the test in <code>START</code> that sends a first character to <code>INID</code>, and the test in <code>INID</code> that decides whether the identifier continues.</p></details>
+
+<div class="box exam"><span class="tag">Exam angle</span>
+<p>Expect to be handed a small language change and asked what to modify: add <code>//</code> comments, add the operator <code>&amp;&amp;</code>, allow nested comments, add a <code>%</code> operator. Practise by answering in three parts: (1) new token names in <code>globals.h</code>, (2) new states and transitions, drawn, (3) the line in <code>printToken</code>. Note that nested comments <em>cannot</em> be done with states alone, because a DFA cannot count; you need a depth counter variable beside the state.</p></div>
+
+<h2>11 · Phase checklist</h2>
+<ul class="check">
+<li>Both official tests pass with an empty <code>diff</code>.</li>
+<li>All fourteen edge cases of section 8 behave as listed.</li>
+<li>No TINY token names remain anywhere in <code>globals.h</code>, <code>scan.c</code>, <code>util.c</code>.</li>
+<li>I can draw the DFA from memory, including both comment states.</li>
+<li>I can explain <code>save</code>, <code>ungetNextChar</code> and <code>EOF_flag</code> in one sentence each.</li>
+<li>Committed to git; journal entry written.</li>
+</ul>
+
+<div class="pager" id="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+<script>
+/* ---------- interactive DFA ---------- */
+(function () {
+  const nodes = [
+    { id: 'START', x: 440, y: 48, label: 'START' },
+    { id: 'INNUM', x: 62, y: 205, label: 'INNUM' },
+    { id: 'INID', x: 168, y: 205, label: 'INID' },
+    { id: 'INEQ', x: 274, y: 205, label: 'INEQ' },
+    { id: 'INLT', x: 372, y: 205, label: 'INLT' },
+    { id: 'INGT', x: 520, y: 205, label: 'INGT' },
+    { id: 'INNE', x: 630, y: 205, label: 'INNE' },
+    { id: 'INOVER', x: 760, y: 205, label: 'INOVER', fs: 10.5 },
+    { id: 'INCOMMENT', x: 760, y: 340, label: 'IN\nCOMMENT', fs: 10 },
+    { id: 'INCOMMENT_', x: 610, y: 425, label: 'IN\nCOMMENT_', fs: 10 },
+    { id: 'BACK', x: 470, y: 455, label: 'to\nSTART', r: 22, fs: 10 },
+    { id: 'DONE', x: 440, y: 355, label: 'DONE', final: true }
+  ];
+  const edges = [
+    { from: 'START', to: 'INNUM', label: 'digit', t: 0.5 },             // 0
+    { from: 'START', to: 'INID', label: 'letter', t: 0.5 },             // 1
+    { from: 'START', to: 'INEQ', label: '=', t: 0.5 },                  // 2
+    { from: 'START', to: 'INLT', label: '<', t: 0.5 },                  // 3
+    { from: 'START', to: 'INGT', label: '>', t: 0.5 },                  // 4
+    { from: 'START', to: 'INNE', label: '!', t: 0.5 },                  // 5
+    { from: 'START', to: 'INOVER', label: '/', t: 0.5 },                // 6
+    { from: 'START', to: 'START', loop: 'right', label: 'space tab newline', lx: 62 }, // 7
+    { from: 'START', to: 'DONE', label: 'straight down to DONE:  + - * ; , ( ) [ ] { }  EOF', t: 0.1, lx: -225, ly: -72 }, // 8
+    { from: 'INNUM', to: 'INNUM', loop: 'up', label: 'digit', ly: -12 },  // 9
+    { from: 'INID', to: 'INID', loop: 'up', label: 'letter digit', ly: -12 }, // 10
+    { from: 'INNUM', to: 'DONE', label: 'NUM', t: 0.2 },                // 11
+    { from: 'INID', to: 'DONE', label: 'ID', t: 0.2 },                  // 12
+    { from: 'INEQ', to: 'DONE', label: '== / =', t: 0.2, lx: -8 },      // 13
+    { from: 'INLT', to: 'DONE', label: '<= / <', t: 0.2, lx: -22 },     // 14
+    { from: 'INGT', to: 'DONE', label: '>= / >', t: 0.2, lx: 34 },      // 15
+    { from: 'INNE', to: 'DONE', label: '!= / ERROR', t: 0.2, lx: 62, ly: 4 },  // 16
+    { from: 'INOVER', to: 'DONE', label: '/', t: 0.2, lx: 8 },          // 17
+    { from: 'INOVER', to: 'INCOMMENT', label: '*', lx: 14 },            // 18
+    { from: 'INCOMMENT', to: 'INCOMMENT', loop: 'right', label: 'not *', lx: 14 }, // 19
+    { from: 'INCOMMENT', to: 'INCOMMENT_', label: '*', bend: -26 },     // 20
+    { from: 'INCOMMENT_', to: 'INCOMMENT_', loop: 'down', label: '*', ly: 10 }, // 21
+    { from: 'INCOMMENT_', to: 'INCOMMENT', label: 'other', bend: -26 }, // 22
+    { from: 'INCOMMENT_', to: 'BACK', label: '/' }                      // 23
+  ];
+  const graph = G.drawGraph('dfaSvg', nodes, edges, { r: 30 });
+  const eidx = {}; edges.forEach((e, i) => { eidx[e.from + '>' + e.to] = i; });
+  const RES = ['if', 'else', 'while', 'return', 'int', 'void'];
+  const isD = c => c !== null && c >= '0' && c <= '9';
+  const isL = c => c !== null && /[A-Za-z]/.test(c);
+  const ONE = '+-*;,()[]{}';
+
+  function run(src) {
+    const steps = []; let pos = 0; const toks = [];
+    for (let guard = 0; guard < 400; guard++) {
+      let state = 'START', str = '', tok = null;
+      while (state !== 'DONE') {
+        const ch = pos < src.length ? src[pos] : null;
+        const at = pos; if (ch !== null) pos++;
+        let save = true, unget = false, to = state, note = '';
+        const from = state;
+        const back = (t, why) => { to = 'DONE'; tok = t; unget = true; save = false; note = why; };
+        switch (state) {
+          case 'START':
+            if (isD(ch)) { to = 'INNUM'; note = 'A digit: this must be a number. Keep reading digits.'; }
+            else if (isL(ch)) { to = 'INID'; note = 'A letter: an identifier or a reserved word. Keep reading letters and digits.'; }
+            else if (ch === '=') { to = 'INEQ'; note = '<code>=</code> could be assignment or the start of <code>==</code>. Wait for one more character.'; }
+            else if (ch === '<') { to = 'INLT'; note = '<code>&lt;</code> or <code>&lt;=</code>? Wait for one more character.'; }
+            else if (ch === '>') { to = 'INGT'; note = '<code>&gt;</code> or <code>&gt;=</code>? Wait for one more character.'; }
+            else if (ch === '!') { to = 'INNE'; note = 'Only <code>!=</code> is legal. Wait for one more character.'; }
+            else if (ch === '/') { to = 'INOVER'; save = false; note = 'Division or the start of a comment? Wait for one more character.'; }
+            else if (ch === ' ' || ch === '\t' || ch === '\n') { save = false; note = 'White space is skipped: stay in START, save nothing.'; }
+            else if (ch === null) { to = 'DONE'; tok = 'EOF'; save = false; note = 'End of input: the token is ENDFILE.'; }
+            else if (ONE.includes(ch)) { to = 'DONE'; tok = ch; note = 'A one-character symbol: the token is complete immediately.'; }
+            else { to = 'DONE'; tok = 'ERROR: ' + ch; note = 'This character starts no token: ERROR.'; }
+            break;
+          case 'INNUM':
+            if (isD(ch)) note = 'Another digit: stay and save it.';
+            else back('NUM', 'Not a digit, so the number is finished. This character belongs to the next token: push it back and do not save it.');
+            break;
+          case 'INID':
+            if (isD(ch) || isL(ch)) note = 'Letter or digit: still inside the identifier.';
+            else back('ID', 'The identifier is finished. Push the character back. Then the lexeme is looked up in the reserved-word table.');
+            break;
+          case 'INEQ':
+            if (ch === '=') { to = 'DONE'; tok = '=='; note = 'A second <code>=</code>: the token is EQ. Nothing to push back.'; }
+            else back('=', 'Not <code>=</code>: the token was a plain ASSIGN. Push the character back.');
+            break;
+          case 'INLT':
+            if (ch === '=') { to = 'DONE'; tok = '<='; note = 'The token is LE.'; }
+            else back('<', 'The token is LT. Push the character back.');
+            break;
+          case 'INGT':
+            if (ch === '=') { to = 'DONE'; tok = '>='; note = 'The token is GE.'; }
+            else back('>', 'The token is GT. Push the character back.');
+            break;
+          case 'INNE':
+            if (ch === '=') { to = 'DONE'; tok = '!='; note = 'The token is NE.'; }
+            else back('ERROR: !', 'A lone <code>!</code> is not a C-Minus token: ERROR. The character just read is pushed back so it is not lost.');
+            break;
+          case 'INOVER':
+            if (ch === '*') { to = 'INCOMMENT'; save = false; note = '<code>/*</code>: a comment begins. From now on nothing is saved.'; }
+            else back('/', 'Not a star, so the slash was a division: token OVER. Push the character back.');
+            break;
+          case 'INCOMMENT':
+            save = false;
+            if (ch === null) { to = 'DONE'; tok = 'EOF'; note = 'End of input inside a comment: stop with ENDFILE instead of looping forever.'; }
+            else if (ch === '*') { to = 'INCOMMENT_'; note = 'A star: this <em>might</em> be the end of the comment. Remember that by changing state.'; }
+            else note = 'Comment text: ignored.';
+            break;
+          case 'INCOMMENT_':
+            save = false;
+            if (ch === null) { to = 'DONE'; tok = 'EOF'; note = 'End of input inside a comment: ENDFILE.'; }
+            else if (ch === '/') { to = 'START'; note = '<code>*/</code>: the comment is over. Back to START, still inside the same call of getToken, to find a real token.'; }
+            else if (ch === '*') note = 'Another star: stay here. The <em>next</em> character could still be the closing slash.';
+            else { to = 'INCOMMENT'; note = 'False alarm: the star was ordinary comment text.'; }
+            break;
+        }
+        if (save && ch !== null) str += ch;
+        if (unget && ch !== null) pos--;
+        let e = eidx[from + '>' + (from === 'INCOMMENT_' && to === 'START' ? 'BACK' : to)];
+        if (to === 'DONE' && tok) {
+          let shown = tok;
+          if (tok === 'NUM') shown = 'NUM, val= ' + str;
+          else if (tok === 'ID') shown = RES.includes(str) ? 'reserved word: ' + str : 'ID, name= ' + str;
+          toks.push(shown);
+          note += ' <b>Token: ' + G.esc(shown) + '</b>';
+        }
+        steps.push({ at, ch, from, to, e, note, str, toks: toks.slice(), unget: unget && ch !== null, next: pos });
+        state = to;
+      }
+      if (tok === 'EOF') break;
+    }
+    return steps;
+  }
+
+  let src = '', steps = [], i = -1, timer = null;
+  const $ = id => document.getElementById(id);
+  function show() {
+    const s = i >= 0 ? steps[i] : null;
+    const cells = src.split('').map((c, k) => {
+      let cls = '';
+      if (s) { if (k === s.at) cls = 'cur'; else if (k < s.next) cls = 'past'; }
+      return '<span class="' + cls + '">' + G.esc(G.vis(c)) + '</span>';
+    });
+    cells.push('<span class="' + (s && s.ch === null ? 'cur' : '') + '">EOF</span>');
+    $('dfaTape').innerHTML = cells.join('');
+    $('dfaState').textContent = s ? s.from + '  →  ' + s.to : 'START';
+    $('dfaStr').textContent = s ? '"' + s.str + '"' : '""';
+    $('dfaToks').innerHTML = s && s.toks.length ? s.toks.map(t => '<span class="chip' + (/^ERROR/.test(t) ? ' bad' : '') + '">' + G.esc(t) + '</span>').join('') : '<span class="chip dim">none yet</span>';
+    $('dfaCap').innerHTML = s ? 'Read <code>' + G.esc(G.vis(s.ch)) + '</code>. ' + s.note + (s.unget ? ' <i>(pushed back: it will be read again)</i>' : '')
+      : 'Every call of <code>getToken</code> begins in START with an empty tokenString. Press <b>Read next char</b>.';
+    $('dfaCount').textContent = 'char read ' + (i + 1) + ' / ' + steps.length;
+    graph.mark(s ? (s.to === 'START' && s.from === 'INCOMMENT_' ? 'START' : s.to) : 'START', s ? s.e : -1);
+    $('dfaBack').disabled = i < 0; $('dfaStep').disabled = i >= steps.length - 1;
+  }
+  function stop() { if (timer) { clearInterval(timer); timer = null; $('dfaPlay').textContent = '▶ Play'; } }
+  function load(text) { stop(); src = text; steps = run(src); i = -1; show(); }
+  $('dfaStep').onclick = () => { stop(); if (i < steps.length - 1) { i++; show(); } };
+  $('dfaBack').onclick = () => { stop(); if (i >= 0) { i--; show(); } };
+  $('dfaPlay').onclick = () => {
+    if (timer) return stop();
+    if (i >= steps.length - 1) i = -1;
+    $('dfaPlay').textContent = '❚❚ Pause';
+    timer = setInterval(() => { if (i < steps.length - 1) { i++; show(); } else stop(); }, 1300);
+  };
+  $('dfaPreset').onchange = () => { $('dfaIn').value = ''; load($('dfaPreset').value); };
+  $('dfaLoad').onclick = () => load($('dfaIn').value || $('dfaPreset').value);
+  $('dfaIn').addEventListener('keydown', ev => { if (ev.key === 'Enter') load($('dfaIn').value); });
+  load($('dfaPreset').value);
+})();
+
+/* ---------- line buffer animation ---------- */
+(function () {
+  const L1 = 'x=1\n', L2 = 'y<=2\n';
+  const S = [
+    { call: '(before the first call)', line: 0, size: 0, pos: 0, buf: '', cap: 'Nothing is loaded. <code>linepos</code> and <code>bufsize</code> are both 0, so the very first call will find the buffer "used up".' },
+    { call: 'getNextChar()  → \'x\'', line: 1, size: 4, pos: 1, buf: L1, cap: '<code>linepos &lt; bufsize</code> is false, so a new line is loaded: <code>lineno++</code>, <code>fgets</code> fills <code>lineBuf</code>, <code>linepos = 0</code>. Then the first character is returned and <code>linepos</code> moves on.' },
+    { call: 'getNextChar()  → \'=\'', line: 1, size: 4, pos: 2, buf: L1, cap: 'The scanner is in INID. <code>=</code> is neither letter nor digit, so the identifier <code>x</code> is complete…' },
+    { call: 'ungetNextChar()', line: 1, size: 4, pos: 1, buf: L1, cap: '…and the <code>=</code> is pushed back: <code>linepos--</code>. Nothing is copied; the pointer simply steps left. Token: ID x.' },
+    { call: 'getNextChar()  → \'=\'', line: 1, size: 4, pos: 2, buf: L1, cap: 'Next call of getToken. The same <code>=</code> is delivered again; now it leads from START to INEQ.' },
+    { call: 'getNextChar()  → \'1\'', line: 1, size: 4, pos: 3, buf: L1, cap: 'In INEQ, the character <code>1</code> is not <code>=</code>, so the token is ASSIGN…' },
+    { call: 'ungetNextChar()', line: 1, size: 4, pos: 2, buf: L1, cap: '…and <code>1</code> is pushed back.' },
+    { call: 'getNextChar()  → \'1\'', line: 1, size: 4, pos: 3, buf: L1, cap: 'START → INNUM.' },
+    { call: 'getNextChar()  → \'\\n\'', line: 1, size: 4, pos: 4, buf: L1, cap: 'The newline ends the number.' },
+    { call: 'ungetNextChar()', line: 1, size: 4, pos: 3, buf: L1, cap: 'Newline pushed back. Token: NUM 1, reported on line 1.' },
+    { call: 'getNextChar()  → \'\\n\'', line: 1, size: 4, pos: 4, buf: L1, cap: 'In START the newline is white space: skipped. Now <code>linepos == bufsize</code>: the line is used up.' },
+    { call: 'getNextChar()  → \'y\'', line: 2, size: 5, pos: 1, buf: L2, cap: 'Buffer exhausted, so the next line is loaded and <code>lineno</code> becomes 2. This is the only place where <code>lineno</code> changes.' },
+    { call: '… later: getNextChar()  → EOF', line: 3, size: 5, pos: 5, buf: L2, cap: 'After the last line, <code>lineno++</code> happens first (now 3), then <code>fgets</code> fails: <code>EOF_flag = TRUE</code> and <code>EOF</code> is returned. That is why the EOF token reports one line more than the file has. From now on <code>ungetNextChar</code> does nothing.' }
+  ];
+  G.stepper('buf', {
+    n: S.length, captions: S.map(s => s.cap), interval: 2400,
+    render(k) {
+      const s = S[k];
+      document.getElementById('bufCall').textContent = s.call;
+      document.getElementById('bufLine').textContent = s.line;
+      document.getElementById('bufSize').textContent = s.size;
+      document.getElementById('bufPos').textContent = s.pos;
+      document.getElementById('bufTape').innerHTML = s.buf
+        ? s.buf.split('').map((c, j) => '<span class="' + (j === s.pos ? 'cur' : j < s.pos ? 'past' : '') + '">' + G.esc(G.vis(c)) + '</span>').join('') + (s.pos >= s.buf.length ? '<span class="cur">end</span>' : '')
+        : '<span class="cur">empty</span>';
+    }
+  });
+})();
+</script>
+</body>
+</html>

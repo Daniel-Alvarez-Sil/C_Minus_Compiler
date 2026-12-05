@@ -1,0 +1,8 @@
+
+C-MINUS COMPILATION: lone_bang.cm
+	1: ERROR: !
+	1: ID, name= x
+	2: ID, name= a
+	2: ERROR: !
+	2: ID, name= b
+	3: EOF

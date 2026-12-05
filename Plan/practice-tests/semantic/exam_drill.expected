@@ -1,0 +1,6 @@
+
+C-MINUS COMPILATION: exam_drill.cm
+Error: undeclared variable "count" is used at line 21
+Error: Invalid function call at line 21 (name : "output")
+Error: invalid assignment at line 22
+Error: Invalid return at line 23

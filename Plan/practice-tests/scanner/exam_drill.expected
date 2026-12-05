@@ -1,0 +1,105 @@
+
+C-MINUS COMPILATION: exam_drill.cm
+	2: reserved word: int
+	2: ID, name= total
+	2: ;
+	3: reserved word: int
+	3: ID, name= sum
+	3: (
+	3: reserved word: int
+	3: ID, name= a
+	3: [
+	3: ]
+	3: ,
+	3: reserved word: int
+	3: ID, name= n
+	3: )
+	4: {
+	5: reserved word: int
+	5: ID, name= i
+	5: ;
+	6: ID, name= i
+	6: =
+	6: NUM, val= 0
+	6: ;
+	7: ID, name= total
+	7: =
+	7: NUM, val= 0
+	7: ;
+	8: reserved word: while
+	8: (
+	8: ID, name= i
+	8: <
+	8: ID, name= n
+	8: )
+	9: {
+	10: ID, name= total
+	10: =
+	10: ID, name= total
+	10: +
+	10: ID, name= a
+	10: [
+	10: ID, name= i
+	10: ]
+	10: ;
+	11: ID, name= i
+	11: =
+	11: ID, name= i
+	11: +
+	11: NUM, val= 1
+	11: ;
+	12: }
+	13: reserved word: return
+	13: ID, name= total
+	13: ;
+	14: }
+	15: reserved word: void
+	15: ID, name= main
+	15: (
+	15: reserved word: void
+	15: )
+	16: {
+	17: reserved word: int
+	17: ID, name= data
+	17: [
+	17: NUM, val= 4
+	17: ]
+	17: ;
+	18: reserved word: int
+	18: ID, name= k
+	18: ;
+	19: ID, name= k
+	19: =
+	19: ID, name= sum
+	19: (
+	19: ID, name= data
+	19: ,
+	19: NUM, val= 4
+	19: )
+	19: ;
+	20: reserved word: if
+	20: (
+	20: ID, name= k
+	20: >=
+	20: NUM, val= 10
+	20: )
+	20: ID, name= output
+	20: (
+	20: ID, name= k
+	20: )
+	20: ;
+	21: reserved word: else
+	21: ID, name= output
+	21: (
+	21: ID, name= count
+	21: )
+	21: ;
+	22: ID, name= data
+	22: =
+	22: ID, name= k
+	22: ;
+	23: reserved word: return
+	23: NUM, val= 1
+	23: ;
+	24: }
+	25: EOF

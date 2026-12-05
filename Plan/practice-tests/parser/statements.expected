@@ -1,0 +1,30 @@
+
+C-MINUS COMPILATION: statements.cm
+
+Syntax tree:
+  Function Declaration: name = f, return type = int
+    Parameter: name = a, type = int[]
+    Parameter: name = n, type = int
+    Compound Statement:
+      Variable Declaration: name = i, type = int
+      While Statement:
+        Op: <
+          Variable: name = i
+          Variable: name = n
+        Assign:
+          Variable: name = i
+          Op: +
+            Variable: name = i
+            Const: 1
+      If-Else Statement:
+        Variable: name = i
+        Compound Statement:
+        Return Statement:
+          Variable: name = a
+            Const: 0
+      Compound Statement:
+        Variable Declaration: name = j, type = int
+        Assign:
+          Variable: name = j
+          Variable: name = i
+      Non-value Return Statement

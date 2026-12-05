@@ -1,0 +1,11 @@
+
+C-MINUS COMPILATION: ids_and_numbers.cm
+	1: ID, name= x1
+	1: ID, name= y2z
+	2: NUM, val= 12
+	2: ID, name= ab
+	3: ID, name= Int
+	3: ID, name= IF
+	3: reserved word: int
+	3: ID, name= intx
+	4: EOF

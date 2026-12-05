@@ -1,0 +1,8 @@
+a/b
+a/*x*/b
+/* a **/ 7
+/* /* */ 8
+/* a * b / c */ 9
+/* line one
+   line two
+   line three */ x
